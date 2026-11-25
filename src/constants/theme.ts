@@ -5,7 +5,7 @@ export const theme = {
     background: '#F8F9F6',
     surface: '#FFFFFF',
     textPrimary: '#19231D',
-    textSecondary: '#78837B',
+    textSecondary: '#626F65',
     border: '#E3E8E2',
   },
   spacing: {
@@ -20,6 +20,8 @@ export const theme = {
     sm: 8,
     md: 12,
     lg: 16,
+    xl: 24,
+    full: 9999,
   },
   fontSizes: {
     caption: 12,
