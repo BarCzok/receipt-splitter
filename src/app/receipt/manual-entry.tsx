@@ -2,6 +2,7 @@ import { router } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useRef, useState } from 'react';
 import {
+  Alert,
   Dimensions,
   Keyboard,
   Modal,
@@ -31,6 +32,7 @@ const itemUnits: { value: ItemUnit; label: string }[] = [
 export default function ManualReceiptEntryScreen() {
   const [items, setItems] = useState<ReceiptItem[]>([]);
   const [isFormVisible, setIsFormVisible] = useState(false);
+  const [editingItemId, setEditingItemId] = useState<ReceiptItem['id'] | null>(null);
   const [name, setName] = useState('');
   const [quantity, setQuantity] = useState('1');
   const [unit, setUnit] = useState<ItemUnit>('pcs');
@@ -38,6 +40,7 @@ export default function ManualReceiptEntryScreen() {
   const [error, setError] = useState('');
   const [keyboardOverlap, setKeyboardOverlap] = useState(0);
   const isFormOpen = useRef(false);
+  const nextItemNumber = useRef(1);
 
   const totalPriceMinor = items.reduce((total, item) => total + item.totalPriceMinor, 0);
 
@@ -60,12 +63,16 @@ export default function ManualReceiptEntryScreen() {
     return () => subscription.remove();
   }, [isFormVisible]);
 
-  function openForm() {
-    setName('');
-    setQuantity('1');
-    setUnit('pcs');
+  function openForm(item?: ReceiptItem) {
+    setEditingItemId(item?.id ?? null);
+    setName(item?.name ?? '');
+    setQuantity(item ? item.quantity.toLocaleString('pl-PL', {
+      useGrouping: false,
+      maximumSignificantDigits: 17,
+    }) : '1');
+    setUnit(item?.unit ?? 'pcs');
     setKeyboardOverlap(0);
-    setPrice('');
+    setPrice(item ? formatPriceMinor(item.totalPriceMinor).replace(/ PLN$/, '') : '');
     setError('');
     isFormOpen.current = true;
     setIsFormVisible(true);
@@ -77,7 +84,7 @@ export default function ManualReceiptEntryScreen() {
     setIsFormVisible(false);
   }
 
-  function addItem() {
+  function saveItem() {
     if (!isFormOpen.current) return;
 
     const itemName = name.trim();
@@ -96,23 +103,40 @@ export default function ManualReceiptEntryScreen() {
       setError('Enter a non-negative price with up to two decimal places in the supported range.');
       return;
     }
-    if (!Number.isSafeInteger(totalPriceMinor + itemPriceMinor)) {
+    const originalItem = items.find((item) => item.id === editingItemId);
+    const remainingTotal = totalPriceMinor - (originalItem?.totalPriceMinor ?? 0);
+    if (!Number.isSafeInteger(remainingTotal + itemPriceMinor)) {
       setError('The receipt total is too large.');
       return;
     }
 
-    setItems((previousItems) => [
-      ...previousItems,
+    const savedItem: ReceiptItem = {
+      id: originalItem?.id ?? `item-${nextItemNumber.current++}`,
+      name: itemName,
+      quantity: itemQuantity,
+      unit,
+      totalPriceMinor: itemPriceMinor,
+    };
+    setItems((previousItems) => originalItem
+      ? previousItems.map((item) => item.id === savedItem.id ? savedItem : item)
+      : [...previousItems, savedItem]);
+    closeForm();
+  }
+
+  function confirmDeleteItem() {
+    if (editingItemId === null || !isFormOpen.current) return;
+
+    Alert.alert('Delete item?', 'This item will be removed from the receipt.', [
+      { text: 'Cancel', style: 'cancel' },
       {
-        id: `item-${previousItems.length + 1}`,
-        name: itemName,
-        quantity: itemQuantity,
-        unit,
-        totalPriceMinor: itemPriceMinor,
+        text: 'Delete item',
+        style: 'destructive',
+        onPress: () => {
+          setItems((previousItems) => previousItems.filter((item) => item.id !== editingItemId));
+          closeForm();
+        },
       },
     ]);
-    setUnit('pcs');
-    closeForm();
   }
 
   function handleBack() {
@@ -147,16 +171,23 @@ export default function ManualReceiptEntryScreen() {
             <Text style={styles.description}>No items yet.</Text>
           ) : (
             items.map((item) => (
-              <View key={item.id} style={[styles.card, styles.itemCard]}>
+              <Pressable
+                key={item.id}
+                accessibilityRole="button"
+                accessibilityHint="Opens the item editor."
+                onPress={() => openForm(item)}
+                style={({ pressed }) => [styles.card, styles.itemCard, pressed && styles.itemCardPressed]}
+              >
                 <View style={styles.itemDetails}>
                   <Text style={styles.label}>{item.name}</Text>
                   <Text style={styles.description}>{String(item.quantity).replace('.', ',')} {item.unit}</Text>
                 </View>
                 <Text style={[styles.label, styles.itemPrice]}>{formatPriceMinor(item.totalPriceMinor)}</Text>
-              </View>
+                <Text style={styles.itemChevron} accessible={false} importantForAccessibility="no">›</Text>
+              </Pressable>
             ))
           )}
-          <Button title="Add item" onPress={openForm} />
+          <Button title="Add item" onPress={() => openForm()} />
         </View>
 
         <View style={styles.card} accessible accessibilityLiveRegion="polite">
@@ -189,7 +220,9 @@ export default function ManualReceiptEntryScreen() {
                   keyboardShouldPersistTaps="handled"
                   contentInsetAdjustmentBehavior="never"
                 >
-                  <Text accessibilityRole="header" style={styles.heading}>Add item</Text>
+                  <Text accessibilityRole="header" style={styles.heading}>
+                    {editingItemId === null ? 'Add item' : 'Edit item'}
+                  </Text>
 
                   <View style={styles.textGroup}>
                     <Text style={styles.label}>Item name</Text>
@@ -257,8 +290,17 @@ export default function ManualReceiptEntryScreen() {
                     </Text>
                   ) : null}
 
-                  <Button title="Save item" onPress={addItem} />
+                  <Button title={editingItemId === null ? 'Save item' : 'Save changes'} onPress={saveItem} />
                   <Button title="Cancel" variant="secondary" onPress={closeForm} />
+                  {editingItemId !== null && (
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={confirmDeleteItem}
+                      style={({ pressed }) => [styles.deleteAction, pressed && styles.deleteActionPressed]}
+                    >
+                      <Text style={[styles.label, styles.deleteLabel]}>Delete item</Text>
+                    </Pressable>
+                  )}
                 </ScrollView>
               </SafeAreaView>
             </View>
@@ -319,6 +361,13 @@ const styles = StyleSheet.create({
     alignItems: 'flex-start',
     gap: theme.spacing.md,
   },
+  itemCardPressed: {
+    backgroundColor: theme.colors.primarySoft,
+  },
+  itemChevron: {
+    color: theme.colors.textSecondary,
+    fontSize: theme.fontSizes.body,
+  },
   itemDetails: {
     flex: 1,
     gap: theme.spacing.xs,
@@ -332,6 +381,18 @@ const styles = StyleSheet.create({
     fontSize: theme.fontSizes.body,
     fontWeight: theme.fontWeights.semibold,
     color: theme.colors.textPrimary,
+  },
+  deleteAction: {
+    minHeight: 48,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  deleteActionPressed: {
+    opacity: 0.7,
+  },
+  deleteLabel: {
+    color: '#A52626',
+    textAlign: 'center',
   },
   modalBackdrop: {
     flex: 1,
