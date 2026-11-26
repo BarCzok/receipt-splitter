@@ -48,7 +48,7 @@ export default function HomeScreen() {
 
           <Pressable
             accessibilityRole="button"
-            onPress={() => router.push('/receipt/new')}
+            onPress={() => router.push('/receipt/manual-entry')}
             style={({ pressed }) => [styles.manualAction, pressed && styles.manualActionPressed]}
           >
             <Text style={styles.manualLabel}>Add manually</Text>

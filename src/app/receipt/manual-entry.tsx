@@ -19,7 +19,7 @@ import { theme } from '@/constants/theme';
 import type { ReceiptItem } from '@/types/receipt';
 import { formatPriceMinor, parsePriceMinor, parseQuantity } from '@/utils/receiptInput';
 
-export default function NewReceiptScreen() {
+export default function ManualReceiptEntryScreen() {
   const [items, setItems] = useState<ReceiptItem[]>([]);
   const [isFormVisible, setIsFormVisible] = useState(false);
   const [name, setName] = useState('');
