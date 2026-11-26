@@ -1,5 +1,14 @@
-export function parseQuantity(input: string): number | null {
+import type { ItemUnit } from '@/types/receipt';
+
+export function parseQuantity(input: string, unit: ItemUnit): number | null {
   const normalized = input.trim().replace(',', '.');
+  if (unit === 'pcs') {
+    const quantity = Number(normalized);
+    return /^\d+(?:\.0+)?$/.test(normalized) && Number.isSafeInteger(quantity) && quantity > 0
+      ? quantity
+      : null;
+  }
+
   if (!/^(?:\d+(?:\.\d+)?|\.\d+)$/.test(normalized)) {
     return null;
   }

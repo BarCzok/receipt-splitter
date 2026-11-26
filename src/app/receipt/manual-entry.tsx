@@ -1,11 +1,12 @@
 import { router } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
+  Dimensions,
   Keyboard,
-  KeyboardAvoidingView,
   Modal,
   Platform,
+  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -16,23 +17,54 @@ import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 
 import { Button } from '@/components/ui/Button';
 import { theme } from '@/constants/theme';
-import type { ReceiptItem } from '@/types/receipt';
+import type { ItemUnit, ReceiptItem } from '@/types/receipt';
 import { formatPriceMinor, parsePriceMinor, parseQuantity } from '@/utils/receiptInput';
+
+const itemUnits: { value: ItemUnit; label: string }[] = [
+  { value: 'pcs', label: 'Pieces' },
+  { value: 'kg', label: 'Kilograms' },
+  { value: 'g', label: 'Grams' },
+  { value: 'l', label: 'Liters' },
+  { value: 'ml', label: 'Milliliters' },
+];
 
 export default function ManualReceiptEntryScreen() {
   const [items, setItems] = useState<ReceiptItem[]>([]);
   const [isFormVisible, setIsFormVisible] = useState(false);
   const [name, setName] = useState('');
   const [quantity, setQuantity] = useState('1');
+  const [unit, setUnit] = useState<ItemUnit>('pcs');
   const [price, setPrice] = useState('');
   const [error, setError] = useState('');
+  const [keyboardOverlap, setKeyboardOverlap] = useState(0);
   const isFormOpen = useRef(false);
 
   const totalPriceMinor = items.reduce((total, item) => total + item.totalPriceMinor, 0);
 
+  useEffect(() => {
+    if (Platform.OS !== 'ios' || !isFormVisible) return;
+
+    const subscription = Keyboard.addListener('keyboardWillChangeFrame', (event) => {
+      if (!isFormOpen.current) return;
+
+      const screenHeight = Dimensions.get('screen').height;
+      const { screenY, height } = event.endCoordinates;
+      const overlap = screenY + height >= screenHeight - 1
+        ? Math.max(0, screenHeight - screenY)
+        : 0;
+
+      Keyboard.scheduleLayoutAnimation(event);
+      setKeyboardOverlap(overlap);
+    });
+
+    return () => subscription.remove();
+  }, [isFormVisible]);
+
   function openForm() {
     setName('');
     setQuantity('1');
+    setUnit('pcs');
+    setKeyboardOverlap(0);
     setPrice('');
     setError('');
     isFormOpen.current = true;
@@ -49,7 +81,7 @@ export default function ManualReceiptEntryScreen() {
     if (!isFormOpen.current) return;
 
     const itemName = name.trim();
-    const itemQuantity = parseQuantity(quantity);
+    const itemQuantity = parseQuantity(quantity, unit);
     const itemPriceMinor = parsePriceMinor(price);
 
     if (!itemName) {
@@ -57,7 +89,7 @@ export default function ManualReceiptEntryScreen() {
       return;
     }
     if (itemQuantity === null) {
-      setError('Enter a quantity greater than zero.');
+      setError(unit === 'pcs' ? 'Enter a positive whole number for pieces.' : 'Enter a quantity greater than zero.');
       return;
     }
     if (itemPriceMinor === null) {
@@ -75,9 +107,11 @@ export default function ManualReceiptEntryScreen() {
         id: `item-${previousItems.length + 1}`,
         name: itemName,
         quantity: itemQuantity,
+        unit,
         totalPriceMinor: itemPriceMinor,
       },
     ]);
+    setUnit('pcs');
     closeForm();
   }
 
@@ -115,10 +149,12 @@ export default function ManualReceiptEntryScreen() {
             </View>
           ) : (
             items.map((item) => (
-              <View key={item.id} style={styles.card}>
-                <Text style={styles.label}>{item.name}</Text>
-                <Text style={styles.description}>Quantity: {item.quantity}</Text>
-                <Text style={styles.label}>{formatPriceMinor(item.totalPriceMinor)}</Text>
+              <View key={item.id} style={[styles.card, styles.itemCard]}>
+                <View style={styles.itemDetails}>
+                  <Text style={styles.label}>{item.name}</Text>
+                  <Text style={styles.description}>{String(item.quantity).replace('.', ',')} {item.unit}</Text>
+                </View>
+                <Text style={[styles.label, styles.itemPrice]}>{formatPriceMinor(item.totalPriceMinor)}</Text>
               </View>
             ))
           )}
@@ -138,10 +174,7 @@ export default function ManualReceiptEntryScreen() {
       <Modal visible={isFormVisible} transparent animationType="slide" onRequestClose={closeForm}>
         <SafeAreaProvider>
           <SafeAreaView style={styles.modalBackdrop} edges={['top']}>
-            <KeyboardAvoidingView
-              style={styles.sheetPosition}
-              behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-            >
+            <View style={[styles.sheetPosition, { marginBottom: keyboardOverlap }]}>
               <SafeAreaView
                 style={styles.sheet}
                 edges={['bottom', 'left', 'right']}
@@ -163,15 +196,43 @@ export default function ManualReceiptEntryScreen() {
                       style={styles.input}
                     />
                   </View>
-                  <View style={styles.textGroup}>
-                    <Text style={styles.label}>Quantity</Text>
-                    <TextInput
-                      accessibilityLabel="Quantity"
-                      value={quantity}
-                      onChangeText={setQuantity}
-                      inputMode="decimal"
-                      style={styles.input}
-                    />
+                  <View style={styles.quantityAndUnit}>
+                    <View style={[styles.textGroup, styles.quantityField]}>
+                      <Text style={styles.label}>Quantity</Text>
+                      <TextInput
+                        accessibilityLabel="Quantity"
+                        value={quantity}
+                        onChangeText={setQuantity}
+                        inputMode="decimal"
+                        style={styles.input}
+                      />
+                    </View>
+                    <View style={[styles.textGroup, styles.unitField]}>
+                      <Text style={styles.label}>Unit</Text>
+                      <View style={styles.unitOptions}>
+                        {itemUnits.map(({ value, label }) => {
+                          const selected = value === unit;
+
+                          return (
+                            <Pressable
+                              key={value}
+                              accessibilityRole="button"
+                              accessibilityLabel={label}
+                              accessibilityState={{ selected }}
+                              onPress={() => setUnit(value)}
+                              style={({ pressed }) => [
+                                styles.unitOption,
+                                (selected || pressed) && styles.unitOptionHighlighted,
+                              ]}
+                            >
+                              <Text style={[styles.unitLabel, selected && styles.unitLabelSelected]}>
+                                {value}
+                              </Text>
+                            </Pressable>
+                          );
+                        })}
+                      </View>
+                    </View>
                   </View>
                   <View style={styles.textGroup}>
                     <Text style={styles.label}>Total price (PLN)</Text>
@@ -196,7 +257,7 @@ export default function ManualReceiptEntryScreen() {
                   <Button title="Cancel" variant="secondary" onPress={closeForm} />
                 </ScrollView>
               </SafeAreaView>
-            </KeyboardAvoidingView>
+            </View>
           </SafeAreaView>
         </SafeAreaProvider>
       </Modal>
@@ -249,6 +310,20 @@ const styles = StyleSheet.create({
     borderRadius: theme.radii.lg,
     backgroundColor: theme.colors.surface,
   },
+  itemCard: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: theme.spacing.md,
+  },
+  itemDetails: {
+    flex: 1,
+    gap: theme.spacing.xs,
+  },
+  itemPrice: {
+    flexShrink: 1,
+    maxWidth: '50%',
+    textAlign: 'right',
+  },
   label: {
     fontSize: theme.fontSizes.body,
     fontWeight: theme.fontWeights.semibold,
@@ -274,6 +349,48 @@ const styles = StyleSheet.create({
     maxWidth: 560,
     padding: theme.spacing.xl,
     gap: theme.spacing.md,
+  },
+  quantityAndUnit: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: theme.spacing.md,
+  },
+  quantityField: {
+    flexBasis: 76,
+    flexGrow: 1,
+  },
+  unitField: {
+    flexBasis: 236,
+    flexGrow: 1,
+    flexShrink: 1,
+  },
+  unitOptions: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: theme.spacing.xs,
+  },
+  unitOption: {
+    minHeight: 48,
+    minWidth: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: theme.spacing.xs,
+    paddingVertical: theme.spacing.sm,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    borderRadius: theme.radii.sm,
+  },
+  unitOptionHighlighted: {
+    backgroundColor: theme.colors.primarySoft,
+    borderColor: theme.colors.primary,
+  },
+  unitLabel: {
+    color: theme.colors.textPrimary,
+    fontSize: theme.fontSizes.label,
+  },
+  unitLabelSelected: {
+    color: theme.colors.primary,
+    fontWeight: theme.fontWeights.semibold,
   },
   input: {
     minHeight: 48,

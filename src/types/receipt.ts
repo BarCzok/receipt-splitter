@@ -1,7 +1,10 @@
+export type ItemUnit = 'pcs' | 'kg' | 'g' | 'l' | 'ml';
+
 export type ReceiptItem = {
   id: string;
   name: string;
   quantity: number;
+  unit: ItemUnit;
   /** Final price for the entire line after discounts, in integer minor units. */
   totalPriceMinor: number;
 };
