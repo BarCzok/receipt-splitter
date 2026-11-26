@@ -1,3 +1,4 @@
+import { router } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -47,7 +48,7 @@ export default function HomeScreen() {
 
           <Pressable
             accessibilityRole="button"
-            onPress={() => Alert.alert('Add manually', 'Manual receipt entry is coming soon.')}
+            onPress={() => router.push('/receipt/new')}
             style={({ pressed }) => [styles.manualAction, pressed && styles.manualActionPressed]}
           >
             <Text style={styles.manualLabel}>Add manually</Text>
