@@ -144,9 +144,7 @@ export default function ManualReceiptEntryScreen() {
             Items
           </Text>
           {items.length === 0 ? (
-            <View style={styles.card}>
-              <Text style={styles.description}>No items yet.</Text>
-            </View>
+            <Text style={styles.description}>No items yet.</Text>
           ) : (
             items.map((item) => (
               <View key={item.id} style={[styles.card, styles.itemCard]}>
@@ -174,7 +172,13 @@ export default function ManualReceiptEntryScreen() {
       <Modal visible={isFormVisible} transparent animationType="slide" onRequestClose={closeForm}>
         <SafeAreaProvider>
           <SafeAreaView style={styles.modalBackdrop} edges={['top']}>
-            <View style={[styles.sheetPosition, { marginBottom: keyboardOverlap }]}>
+            <Pressable
+              accessible={false}
+              importantForAccessibility="no"
+              onPress={closeForm}
+              style={StyleSheet.absoluteFill}
+            />
+            <View pointerEvents="box-none" style={[styles.sheetPosition, { marginBottom: keyboardOverlap }]}>
               <SafeAreaView
                 style={styles.sheet}
                 edges={['bottom', 'left', 'right']}
