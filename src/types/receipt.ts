@@ -19,6 +19,14 @@ export type ItemAssignment = {
   participantIds: [Participant['id'], ...Participant['id'][]];
 };
 
+export type ReceiptDraft = {
+  name: string;
+  currencyCode: string;
+  items: ReceiptItem[];
+  participants: Participant[];
+  assignments: ItemAssignment[];
+};
+
 export type Receipt = {
   id: string;
   name: string;
