@@ -23,7 +23,7 @@ type ReceiptItemFormProps = {
   visible: boolean;
   initialItem: ReceiptItem | null;
   onSave: (item: Omit<ReceiptItem, 'id'>) => string | null;
-  onDelete: (itemId: ReceiptItem['id']) => void;
+  onDelete: (itemId: ReceiptItem['id']) => string | null;
   onClose: () => void;
 };
 
@@ -128,7 +128,12 @@ export function ReceiptItemForm({
         onPress: () => {
           if (isClosing.current) return;
 
-          onDelete(initialItem.id);
+          const deleteError = onDelete(initialItem.id);
+          if (deleteError !== null) {
+            setError(deleteError);
+            return;
+          }
+
           closeForm();
         },
       },

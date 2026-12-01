@@ -1,25 +1,70 @@
-import { router } from 'expo-router';
+import { router, useFocusEffect, usePreventRemove } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { useRef, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Alert, BackHandler, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Button } from '@/components/ui/Button';
 import { theme } from '@/constants/theme';
 import { ReceiptItemForm } from '@/features/receipts/components/ReceiptItemForm';
+import { useReceiptDraftStore } from '@/store/receiptDraftStore';
 import type { ReceiptItem } from '@/types/receipt';
 import { formatPriceMinor } from '@/utils/receiptInput';
 
+const emptyItems: readonly ReceiptItem[] = [];
+
 export default function ManualReceiptEntryScreen() {
-  const [items, setItems] = useState<ReceiptItem[]>([]);
+  const draftItems = useReceiptDraftStore((state) => state.draft?.items);
+  const startDraft = useReceiptDraftStore((state) => state.startDraft);
+  const resetDraft = useReceiptDraftStore((state) => state.resetDraft);
+  const addItem = useReceiptDraftStore((state) => state.addItem);
+  const updateItem = useReceiptDraftStore((state) => state.updateItem);
+  const removeItem = useReceiptDraftStore((state) => state.removeItem);
   const [formSession, setFormSession] = useState<{
     id: number;
     visible: boolean;
     item: ReceiptItem | null;
   }>({ id: 0, visible: false, item: null });
-  const nextItemNumber = useRef(1);
+  const isDiscardPromptOpen = useRef(false);
 
+  const items = draftItems ?? emptyItems;
   const totalPriceMinor = items.reduce((total, item) => total + item.totalPriceMinor, 0);
+
+  useEffect(() => {
+    if (useReceiptDraftStore.getState().draft === null) startDraft();
+  }, [startDraft]);
+
+  usePreventRemove(draftItems !== undefined, ({ repeat }) => {
+    if (isDiscardPromptOpen.current) return;
+
+    function discardDraft() {
+      isDiscardPromptOpen.current = false;
+      resetDraft();
+      repeat();
+    }
+
+    const currentDraft = useReceiptDraftStore.getState().draft;
+    if (!currentDraft?.items.length) {
+      discardDraft();
+      return;
+    }
+
+    isDiscardPromptOpen.current = true;
+    Alert.alert('Discard receipt?', 'Your added items will be lost.', [
+      { text: 'Keep editing', style: 'cancel', onPress: () => { isDiscardPromptOpen.current = false; } },
+      { text: 'Discard', style: 'destructive', onPress: discardDraft },
+    ], { cancelable: false });
+  });
+
+  useFocusEffect(useCallback(() => {
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (router.canGoBack()) return false;
+
+      router.replace('/');
+      return true;
+    });
+    return () => subscription.remove();
+  }, []));
 
   function openForm(item: ReceiptItem | null = null) {
     setFormSession((previous) => ({ id: previous.id + 1, visible: true, item }));
@@ -29,25 +74,8 @@ export default function ManualReceiptEntryScreen() {
     setFormSession((previous) => ({ ...previous, visible: false }));
   }
 
-  function saveItem(draft: Omit<ReceiptItem, 'id'>): string | null {
-    const originalItem = formSession.item;
-    const remainingTotal = totalPriceMinor - (originalItem?.totalPriceMinor ?? 0);
-    if (!Number.isSafeInteger(remainingTotal + draft.totalPriceMinor)) {
-      return 'The receipt total is too large.';
-    }
-
-    const savedItem: ReceiptItem = {
-      ...draft,
-      id: originalItem?.id ?? `item-${nextItemNumber.current++}`,
-    };
-    setItems((previousItems) => originalItem
-      ? previousItems.map((item) => item.id === savedItem.id ? savedItem : item)
-      : [...previousItems, savedItem]);
-    return null;
-  }
-
-  function deleteItem(itemId: ReceiptItem['id']) {
-    setItems((previousItems) => previousItems.filter((item) => item.id !== itemId));
+  function saveItem(input: Omit<ReceiptItem, 'id'>): string | null {
+    return formSession.item ? updateItem(formSession.item.id, input) : addItem(input);
   }
 
   function handleBack() {
@@ -116,7 +144,7 @@ export default function ManualReceiptEntryScreen() {
         visible={formSession.visible}
         initialItem={formSession.item}
         onSave={saveItem}
-        onDelete={deleteItem}
+        onDelete={removeItem}
         onClose={closeForm}
       />
     </SafeAreaView>

@@ -5,8 +5,16 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Button } from '@/components/ui/Button';
 import { theme } from '@/constants/theme';
+import { useReceiptDraftStore } from '@/store/receiptDraftStore';
 
 export default function HomeScreen() {
+  const startDraft = useReceiptDraftStore((state) => state.startDraft);
+
+  function handleAddManually() {
+    startDraft();
+    router.navigate('/receipt/manual-entry');
+  }
+
   return (
     <SafeAreaView style={styles.screen}>
       <StatusBar style="dark" />
@@ -48,7 +56,7 @@ export default function HomeScreen() {
 
           <Pressable
             accessibilityRole="button"
-            onPress={() => router.push('/receipt/manual-entry')}
+            onPress={handleAddManually}
             style={({ pressed }) => [styles.manualAction, pressed && styles.manualActionPressed]}
           >
             <Text style={styles.manualLabel}>Add manually</Text>
