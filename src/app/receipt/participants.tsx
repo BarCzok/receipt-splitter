@@ -83,7 +83,11 @@ export default function ParticipantsScreen() {
         </View>
 
         <View style={styles.continueAction}>
-          <Button title="Continue" onPress={() => {}} disabled />
+          <Button
+            title="Continue"
+            onPress={() => router.navigate('/receipt/assign-items')}
+            disabled={participants.length < 2}
+          />
         </View>
       </ScrollView>
 

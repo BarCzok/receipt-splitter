@@ -16,6 +16,9 @@ type ReceiptDraftStore = {
   addParticipant: (name: string) => DraftActionResult;
   updateParticipant: (participantId: Participant['id'], name: string) => DraftActionResult;
   removeParticipant: (participantId: Participant['id']) => DraftActionResult;
+  toggleItemParticipant: (itemId: ReceiptItem['id'], participantId: Participant['id']) => DraftActionResult;
+  assignItemToAll: (itemId: ReceiptItem['id']) => DraftActionResult;
+  clearItemAssignment: (itemId: ReceiptItem['id']) => DraftActionResult;
 };
 
 const itemUnits: readonly ItemUnit[] = ['pcs', 'kg', 'g', 'l', 'ml'];
@@ -54,6 +57,20 @@ function getItemError(input: ItemInput, items: ReceiptItem[], replacedId?: strin
 export const useReceiptDraftStore = create<ReceiptDraftStore>()((set, get) => {
   let nextItemNumber = 1;
   let nextParticipantNumber = 1;
+
+  function setItemAssignment(
+    draft: ReceiptDraft,
+    itemId: ReceiptItem['id'],
+    participantIds: Participant['id'][],
+  ) {
+    const assignments = draft.assignments.filter((assignment) => assignment.itemId !== itemId);
+    const [first, ...rest] = participantIds;
+
+    if (first === undefined && assignments.length === draft.assignments.length) return;
+    if (first !== undefined) assignments.push({ itemId, participantIds: [first, ...rest] });
+
+    set({ draft: { ...draft, assignments } });
+  }
 
   return {
     draft: null,
@@ -148,6 +165,41 @@ export const useReceiptDraftStore = create<ReceiptDraftStore>()((set, get) => {
         return first === undefined ? [] : [{ ...assignment, participantIds: [first, ...rest] }];
       });
       set({ draft: { ...draft, participants, assignments } });
+      return null;
+    },
+    toggleItemParticipant(itemId, participantId) {
+      const { draft } = get();
+      if (!draft) return 'No receipt draft is active.';
+      if (!draft.items.some((item) => item.id === itemId)) return 'Item not found.';
+      if (!draft.participants.some((participant) => participant.id === participantId)) {
+        return 'Participant not found.';
+      }
+
+      const currentIds: readonly Participant['id'][] = draft.assignments.find(
+        (assignment) => assignment.itemId === itemId,
+      )?.participantIds ?? [];
+      const participantIds = currentIds.includes(participantId)
+        ? currentIds.filter((id) => id !== participantId)
+        : [...currentIds, participantId];
+
+      setItemAssignment(draft, itemId, participantIds);
+      return null;
+    },
+    assignItemToAll(itemId) {
+      const { draft } = get();
+      if (!draft) return 'No receipt draft is active.';
+      if (!draft.items.some((item) => item.id === itemId)) return 'Item not found.';
+      if (draft.participants.length === 0) return 'No participants to assign.';
+
+      setItemAssignment(draft, itemId, draft.participants.map((participant) => participant.id));
+      return null;
+    },
+    clearItemAssignment(itemId) {
+      const { draft } = get();
+      if (!draft) return 'No receipt draft is active.';
+      if (!draft.items.some((item) => item.id === itemId)) return 'Item not found.';
+
+      setItemAssignment(draft, itemId, []);
       return null;
     },
   };
