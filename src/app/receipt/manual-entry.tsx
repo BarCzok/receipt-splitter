@@ -136,7 +136,11 @@ export default function ManualReceiptEntryScreen() {
           </Text>
         </View>
 
-        <Button title="Continue" onPress={() => {}} disabled />
+        <Button
+          title="Continue"
+          onPress={() => router.navigate('/receipt/participants')}
+          disabled={items.length === 0}
+        />
       </ScrollView>
 
       <ReceiptItemForm
