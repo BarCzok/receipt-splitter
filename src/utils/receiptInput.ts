@@ -29,7 +29,13 @@ export function parsePriceMinor(input: string): number | null {
   return isValidPriceMinor(minor) ? minor : null;
 }
 
-export function formatPriceMinor(minor: number): string {
-  const digits = String(minor).padStart(3, '0');
-  return `${digits.slice(0, -2)},${digits.slice(-2)} PLN`;
+export function formatPriceMinor(minor: number, currencyCode = 'PLN'): string {
+  const fractionDigits = currencyCode === 'PLN' || !/^[a-z]{3}$/i.test(currencyCode)
+    ? 2
+    : new Intl.NumberFormat('pl-PL', { style: 'currency', currency: currencyCode })
+      .resolvedOptions().maximumFractionDigits ?? 2;
+  if (fractionDigits === 0) return `${minor} ${currencyCode}`;
+
+  const digits = String(minor).padStart(fractionDigits + 1, '0');
+  return `${digits.slice(0, -fractionDigits)},${digits.slice(-fractionDigits)} ${currencyCode}`;
 }

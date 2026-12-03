@@ -1,4 +1,4 @@
-import { router, useFocusEffect, usePreventRemove } from 'expo-router';
+import { router, useFocusEffect, useNavigation, usePreventRemove } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, BackHandler, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
@@ -20,6 +20,7 @@ export default function ManualReceiptEntryScreen() {
   const addItem = useReceiptDraftStore((state) => state.addItem);
   const updateItem = useReceiptDraftStore((state) => state.updateItem);
   const removeItem = useReceiptDraftStore((state) => state.removeItem);
+  const navigation = useNavigation();
   const [formSession, setFormSession] = useState<{
     id: number;
     visible: boolean;
@@ -34,7 +35,17 @@ export default function ManualReceiptEntryScreen() {
     if (useReceiptDraftStore.getState().draft === null) startDraft();
   }, [startDraft]);
 
-  usePreventRemove(draftItems !== undefined, ({ repeat }) => {
+  useEffect(() => {
+    const unsubscribe = navigation.addListener('removed', () => {
+      const { draft } = useReceiptDraftStore.getState();
+      if (draft && draft.items.length === 0) resetDraft();
+    });
+
+    // Expo Router emits `removed` after the component's effect cleanup.
+    return () => queueMicrotask(unsubscribe);
+  }, [navigation, resetDraft]);
+
+  usePreventRemove(items.length > 0, ({ repeat }) => {
     if (isDiscardPromptOpen.current) return;
 
     function discardDraft() {

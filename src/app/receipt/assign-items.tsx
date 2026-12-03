@@ -38,7 +38,7 @@ export default function AssignItemsScreen() {
   if (!participants || participants.length < 2) return <Redirect href="/receipt/participants" />;
 
   const assignmentByItem = new Map(assignments.map(({ itemId, participantIds }) => [itemId, participantIds]));
-  const assignedCount = items.filter((item) => assignmentByItem.has(item.id)).length;
+  const assignedCount = items.filter((item) => (assignmentByItem.get(item.id)?.length ?? 0) > 0).length;
   const progress = assignedCount / items.length;
 
   return (
@@ -80,7 +80,11 @@ export default function AssignItemsScreen() {
         </View>
 
         <View style={styles.continueAction}>
-          <Button title="Continue" onPress={() => {}} disabled />
+          <Button
+            title="Continue"
+            onPress={() => router.navigate('/receipt/summary')}
+            disabled={assignedCount !== items.length}
+          />
         </View>
       </ScrollView>
     </SafeAreaView>
