@@ -2,6 +2,14 @@
 
 This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
 
+## Receipt tests
+
+Use Node.js 24 LTS or newer. Run `npm test` from the project root.
+The suite uses Node's built-in test runner, TypeScript support, module hooks and SQLite.
+Each database test uses a separate temporary directory, removed after the test.
+The adapter exercises real SQLite queries but cannot verify the native Expo driver,
+mobile file storage or transaction scheduling on iOS and Android.
+
 ## Get started
 
 1. Install dependencies

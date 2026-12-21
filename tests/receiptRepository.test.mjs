@@ -1,0 +1,277 @@
+import assert from 'node:assert/strict';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { registerHooks } from 'node:module';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { test } from 'node:test';
+
+// Node does not resolve Expo's @/ alias or extensionless TypeScript imports.
+const src = new URL('../src/', import.meta.url);
+const features = new URL('features/receipts/', src);
+let session = 0;
+registerHooks({
+  load(url, context, nextLoad) {
+    if (url.startsWith(src.href) && new URL(url).pathname.endsWith('.ts')) {
+      return nextLoad(url, { ...context, format: 'module-typescript' });
+    }
+    return nextLoad(url, context);
+  },
+  resolve(specifier, context, nextResolve) {
+    if (specifier === 'expo-sqlite') return { url: import.meta.url, shortCircuit: true };
+    if (specifier.startsWith('@/')) {
+      const url = new URL(specifier.slice(2) + '.ts', src);
+      // A fresh database module resets its cached connection on each simulated restart.
+      if (specifier === '@/database/database') url.search = String(session);
+      return nextResolve(url.href, context);
+    }
+    if (context.parentURL?.startsWith(src.href) && specifier.startsWith('.')) {
+      return nextResolve(specifier + '.ts', context);
+    }
+    return nextResolve(specifier, context);
+  },
+});
+
+const { calculateReceiptSplit } = await import(new URL('utils/calculateReceiptSplit.ts', features));
+const { parseReceipt } = await import(new URL('utils/receiptValidation.ts', features));
+
+// Top-level node:test cases run sequentially. Only the current fixture can open a file.
+let fixture;
+export async function openDatabaseAsync() {
+  const db = new DatabaseSync(fixture.path);
+  fixture.connections.push(db);
+  return {
+    closeAsync: async () => db.close(),
+    execAsync: async sql => db.exec(sql),
+    getFirstAsync: async (sql, ...args) => db.prepare(sql).get(...args) ?? null,
+    getAllAsync: async (sql, ...args) => db.prepare(sql).all(...args),
+    runAsync: async (sql, ...args) => db.prepare(sql).run(...args),
+    async withExclusiveTransactionAsync(callback) {
+      db.exec('BEGIN EXCLUSIVE');
+      try {
+        await callback(this);
+        db.exec('COMMIT');
+      } catch (error) {
+        db.exec('ROLLBACK');
+        throw error;
+      }
+    },
+  };
+}
+
+async function loadModules() {
+  session++;
+  const database = await import('@/database/database');
+  const repository = await import(new URL('repositories/receiptRepository.ts?' + session, features));
+  return { ...database, ...repository };
+}
+
+async function setup(t) {
+  const directory = mkdtempSync(join(tmpdir(), 'splitit-test-'));
+  const path = join(directory, 'test.db');
+  const connections = [];
+  fixture = { path, connections };
+  t.after(() => {
+    fixture = undefined;
+    try {
+      for (const db of connections) if (db.isOpen) db.close();
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+      assert.equal(existsSync(directory), false);
+    }
+  });
+  return { path, connections, ...await loadModules() };
+}
+
+const item = { id: 'i', name: 'Pizza', quantity: 1, unit: 'pcs', totalPriceMinor: 4599 };
+const assignment = { itemId: 'i', participantIds: ['c', 'b', 'a'] };
+const draft = {
+  name: "O'Brien'; DROP TABLE receipts;--",
+  currencyCode: 'PLN',
+  items: [item],
+  participants: ['a', 'b', 'c'].map(id => ({ id, name: id.toUpperCase() })),
+  assignments: [assignment],
+};
+const receipt = { ...draft, id: 'one', createdAt: '2026-01-01T00:00:00.000Z' };
+
+test('SQLite initializes once, creates the schema and index, and preserves data on restart', async t => {
+  const db = await setup(t);
+  const [first, second] = await Promise.all([db.getDatabase(), db.getDatabase()]);
+  assert.equal(first, second);
+  assert.equal(db.connections.length, 1);
+  assert.equal((await first.getFirstAsync('PRAGMA user_version')).user_version, 1);
+  assert.ok(await first.getFirstAsync("SELECT name FROM sqlite_master WHERE name='receipts_created_at_idx'"));
+  await db.saveReceipt(receipt);
+  await first.closeAsync();
+  const restarted = await loadModules();
+  assert.deepEqual(await restarted.getReceiptById(receipt.id), receipt);
+  assert.equal(db.connections.length, 2);
+});
+
+test('Failed migration rolls back CREATE TABLE and allows retry', async t => {
+  const db = await setup(t);
+  const seed = new DatabaseSync(db.path);
+  db.connections.push(seed);
+  seed.exec('CREATE TABLE receipts_created_at_idx (id TEXT)');
+  await assert.rejects(db.getDatabase(), /DATABASE_INIT_FAILED/);
+  assert.equal(db.connections.at(-1).isOpen, false);
+  assert.equal(seed.prepare('PRAGMA user_version').get().user_version, 0);
+  assert.equal(seed.prepare("SELECT name FROM sqlite_master WHERE name='receipts'").get(), undefined);
+  seed.exec('DROP TABLE receipts_created_at_idx');
+  await db.getDatabase();
+  assert.equal(seed.prepare('PRAGMA user_version').get().user_version, 1);
+});
+
+test('Newer schema is rejected without changing existing records', async t => {
+  const db = await setup(t);
+  await db.saveReceipt(receipt);
+  const connection = await db.getDatabase();
+  await connection.execAsync('PRAGMA user_version = 2');
+  await connection.closeAsync();
+  await assert.rejects((await loadModules()).getDatabase(), /DATABASE_INIT_FAILED/);
+  const check = new DatabaseSync(db.path);
+  db.connections.push(check);
+  assert.equal(check.prepare('PRAGMA user_version').get().user_version, 2);
+  assert.equal(check.prepare('SELECT id FROM receipts').get().id, receipt.id);
+});
+
+test('Draft conversion creates independent snapshots and unique IDs across restarts', async t => {
+  const db = await setup(t);
+  const a = await db.createReceiptFromDraft(draft);
+  assert.notEqual(a.items[0], draft.items[0]);
+  assert.match(a.id, /^[a-f0-9]{32}$/);
+  assert.deepEqual(await db.getReceipts(), []);
+  await (await db.getDatabase()).closeAsync();
+  const b = await (await loadModules()).createReceiptFromDraft(draft);
+  assert.notEqual(a.id, b.id);
+});
+
+test('List returns metadata sorted by date then ID, duplicate cannot replace original', async t => {
+  const db = await setup(t);
+  const newer = { ...receipt, id: 'a', name: '', createdAt: '2026-02-01T00:00:00.000Z' };
+  await db.saveReceipt(newer);
+  await db.saveReceipt(receipt);
+  await db.saveReceipt({ ...newer, id: 'b' });
+  await assert.rejects(db.saveReceipt({ ...receipt, name: 'changed' }), /DUPLICATE_RECEIPT/);
+  assert.deepEqual(await db.getReceiptById(receipt.id), receipt);
+  const rows = await db.getReceipts();
+  assert.deepEqual(rows.map(row => row.id), ['b', 'a', 'one']);
+  assert.deepEqual({ ...rows[1] }, {
+    id: 'a', name: '', createdAt: newer.createdAt, currencyCode: 'PLN', totalMinor: 4599,
+  });
+});
+
+test('Lookup and deletion distinguish invalid, missing and matching IDs', async t => {
+  const db = await setup(t);
+  await db.saveReceipt(receipt);
+  await db.saveReceipt({ ...receipt, id: 'two' });
+  for (const id of ['', ' ', 'a\0b', null]) {
+    await assert.rejects(db.deleteReceipt(id), /INVALID_ID/);
+    await assert.rejects(db.getReceiptById(id), /INVALID_ID/);
+  }
+  assert.equal(await db.deleteReceipt("' OR 1=1 --"), false);
+  assert.equal(await db.deleteReceipt('one'), true);
+  assert.equal(await db.deleteReceipt('one'), false);
+  assert.equal(await db.getReceiptById('one'), null);
+  assert.equal((await db.getReceiptById('two')).id, 'two');
+});
+
+test('Malformed JSON and inconsistent metadata are reported and retained', async t => {
+  const db = await setup(t);
+  await db.saveReceipt(receipt);
+  const connection = await db.getDatabase();
+  for (const json of ['{', 'null', '{}', JSON.stringify({ ...receipt, name: 'changed' })]) {
+    await connection.runAsync('UPDATE receipts SET data_json = ?', json);
+    await assert.rejects(db.getReceiptById('one'), /CORRUPTED_RECEIPT/);
+    assert.equal((await connection.getFirstAsync('SELECT data_json FROM receipts')).data_json, json);
+  }
+  await connection.runAsync('UPDATE receipts SET data_json = ?, total_minor = 1', JSON.stringify(receipt));
+  await assert.rejects(db.getReceiptById('one'), /CORRUPTED_RECEIPT/);
+  assert.equal((await db.getReceipts()).length, 1);
+});
+
+test('Closed connection reports operation-specific errors', async t => {
+  const db = await setup(t);
+  await (await db.getDatabase()).closeAsync();
+  await assert.rejects(db.saveReceipt(receipt), /SAVE_FAILED/);
+  await assert.rejects(db.getReceipts(), /READ_FAILED/);
+  await assert.rejects(db.getReceiptById('one'), /READ_FAILED/);
+  await assert.rejects(db.deleteReceipt('one'), /DELETE_FAILED/);
+});
+
+test('Validation rejects invalid metadata, names, units and quantities', () => {
+  for (const patch of [
+    { id: '' }, { name: null }, { createdAt: '2026-02-30T00:00:00.000Z' }, { currencyCode: 'pln' },
+    { items: [null] }, { items: [{ ...item, unit: 'box' }] }, { items: [{ ...item, quantity: 0.5 }] },
+    { participants: [{ id: 'a', name: ' ' }, ...draft.participants.slice(1)] },
+  ]) {
+    assert.throws(() => parseReceipt(JSON.stringify({ ...receipt, ...patch })), /Invalid receipt structure/);
+  }
+  const kg = { ...receipt, items: [{ ...item, unit: 'kg', quantity: 0.5 }] };
+  assert.deepEqual(parseReceipt(JSON.stringify(kg)), { receipt: kg, totalMinor: 4599 });
+});
+
+for (const [price, expected] of [
+  [0, [0, 0, 0]],
+  [1, [1, 0, 0]],
+  [2, [1, 1, 0]],
+  [99, [33, 33, 33]],
+  [100, [34, 33, 33]],
+  [101, [34, 34, 33]],
+]) {
+  test(`Split ${price} minor units in participant order despite reversed assignment`, () => {
+    const result = calculateReceiptSplit({ ...draft, items: [{ ...item, totalPriceMinor: price }] });
+    assert.equal(result.ok, true);
+    assert.deepEqual(result.split.participants.map(p => p.participantId), ['a', 'b', 'c']);
+    assert.deepEqual(result.split.participants.map(p => p.totalMinor), expected);
+    assert.equal(result.split.totalMinor, price);
+  });
+}
+
+test('Each line distributes its own remainder only to assigned participants', () => {
+  const { split } = calculateReceiptSplit({
+    ...draft,
+    participants: [draft.participants[2], draft.participants[0], draft.participants[1]],
+    items: [{ ...item, totalPriceMinor: 5 }, { ...item, id: 'j', totalPriceMinor: 3 }],
+    assignments: [
+      { itemId: 'i', participantIds: ['b', 'a'] },
+      { itemId: 'j', participantIds: ['a', 'c'] },
+    ],
+  });
+  assert.deepEqual(split.participants.map(p => [p.participantId, p.totalMinor, p.items.map(i => i.shareMinor)]),
+    [['c', 2, [2]], ['a', 4, [3, 1]], ['b', 2, [2]]]);
+  assert.equal(split.totalMinor, 8);
+});
+
+const invalidSplits = [
+  ['NO_ITEMS', { items: [] }],
+  ['NOT_ENOUGH_PARTICIPANTS', { participants: draft.participants.slice(0, 1) }],
+  ['DUPLICATE_PARTICIPANT_ID', { participants: [...draft.participants, draft.participants[0]] }],
+  ['DUPLICATE_ITEM_ID', { items: [item, item] }],
+  ['INVALID_ITEM_PRICE', { items: [{ ...item, totalPriceMinor: -1 }] }],
+  ['INVALID_ITEM_PRICE', { items: [{ ...item, totalPriceMinor: 1.2 }] }],
+  ['TOTAL_OVERFLOW', { items: [item, { ...item, id: 'j', totalPriceMinor: Number.MAX_SAFE_INTEGER }] }],
+  ['UNKNOWN_ITEM', { assignments: [{ ...assignment, itemId: 'missing' }] }],
+  ['DUPLICATE_ASSIGNMENT', { assignments: [assignment, assignment] }],
+  ['EMPTY_ASSIGNMENT', { assignments: [{ ...assignment, participantIds: [] }] }],
+  ['UNASSIGNED_ITEM', { assignments: [] }],
+  ['UNKNOWN_ASSIGNED_PARTICIPANT', { assignments: [{ ...assignment, participantIds: ['x'] }] }],
+  ['DUPLICATE_ASSIGNED_PARTICIPANT', { assignments: [{ ...assignment, participantIds: ['a', 'a'] }] }],
+];
+
+for (const [code, patch] of invalidSplits) {
+  const detail = code === 'INVALID_ITEM_PRICE' ? ` (${patch.items[0].totalPriceMinor})` : '';
+  test(`Split rejects ${code}${detail}`, () => {
+    const result = calculateReceiptSplit({ ...draft, ...patch });
+    assert.equal(result.ok, false);
+    assert.equal(result.error.code, code);
+  });
+}
+
+test('Invalid splits never reach storage', async t => {
+  const db = await setup(t);
+  for (const [, patch] of invalidSplits) {
+    await assert.rejects(db.saveReceipt({ ...receipt, ...patch }), /INVALID_RECEIPT/);
+  }
+  assert.deepEqual(await db.getReceipts(), []);
+});
