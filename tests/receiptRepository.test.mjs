@@ -275,3 +275,83 @@ test('Invalid splits never reach storage', async t => {
   }
   assert.deepEqual(await db.getReceipts(), []);
 });
+
+const { createSaveReceiptSession } = await import(new URL('utils/saveReceiptSession.ts', features));
+
+test('Summary saves once on rapid taps and normalizes whitespace', async t => {
+  const db = await setup(t);
+  const session = createSaveReceiptSession(db);
+  const first = session.save(draft, '  Dinner   with   friends  ');
+  assert.equal(session.isSaving(), true);
+  assert.equal(await session.save(draft, 'Second tap'), false);
+  assert.equal(await first, true);
+  const rows = await db.getReceipts();
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].name, 'Dinner with friends');
+});
+
+test('Retry uses the same prepared object, ID and date after a failed insert', async t => {
+  const db = await setup(t);
+  const attempts = [];
+  const session = createSaveReceiptSession({
+    ...db,
+    async saveReceipt(value) {
+      attempts.push(value);
+      if (attempts.length === 1) throw new Error('SAVE_FAILED');
+      await db.saveReceipt(value);
+    },
+  });
+  await assert.rejects(session.save(draft, '   '), /SAVE_FAILED/);
+  assert.equal(session.isSaving(), false);
+  assert.deepEqual(await db.getReceipts(), []);
+  assert.equal(await session.save(draft, ''), true);
+  assert.equal(attempts[0], attempts[1]);
+  assert.equal(attempts[1].name, 'Untitled receipt');
+  assert.deepEqual(await db.getReceiptById(attempts[0].id), attempts[0]);
+});
+
+test('Successful insert with lost acknowledgement is confirmed by reading back', async t => {
+  const db = await setup(t);
+  const session = createSaveReceiptSession({
+    ...db,
+    async saveReceipt(value) {
+      await db.saveReceipt(value);
+      throw new Error('SAVE_FAILED');
+    },
+  });
+  assert.equal(await session.save(draft, 'Lunch'), true);
+  assert.equal((await db.getReceipts()).length, 1);
+});
+
+test('Unconfirmed insert is retried without creating a second row', async t => {
+  const db = await setup(t);
+  let first = true;
+  const session = createSaveReceiptSession({
+    ...db,
+    async saveReceipt(value) {
+      await db.saveReceipt(value);
+      throw new Error('SAVE_FAILED');
+    },
+    async getReceiptById(id) {
+      if (first) {
+        first = false;
+        throw new Error('READ_FAILED');
+      }
+      return db.getReceiptById(id);
+    },
+  });
+  await assert.rejects(session.save(draft, 'Lunch'), /SAVE_UNCONFIRMED/);
+  assert.equal(session.isSaving(), false);
+  assert.equal(await session.save(draft, 'Lunch'), true);
+  assert.equal((await db.getReceipts()).length, 1);
+});
+
+test('Matching ID and metadata with different assignments cannot confirm a save', async t => {
+  const db = await setup(t);
+  const original = { ...receipt, assignments: [{ ...assignment, participantIds: ['a'] }] };
+  await db.saveReceipt(original);
+  const session = createSaveReceiptSession({ ...db, createReceiptFromDraft: async () => receipt });
+  await assert.rejects(session.save(draft, receipt.name), /RECEIPT_CONFLICT/);
+  assert.equal(session.isSaving(), false);
+  assert.deepEqual(await db.getReceiptById(receipt.id), original);
+});

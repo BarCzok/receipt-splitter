@@ -1,4 +1,4 @@
-import { Redirect, router, useFocusEffect, useNavigation } from 'expo-router';
+import { Redirect, router, useFocusEffect, useNavigation, usePreventRemove } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Alert, BackHandler, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
@@ -7,6 +7,9 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Button } from '@/components/ui/Button';
 import { theme } from '@/constants/theme';
 import { ParticipantSummaryCard } from '@/features/receipts/components/ParticipantSummaryCard';
+import { SaveReceiptForm } from '@/features/receipts/components/SaveReceiptForm';
+import * as receiptRepository from '@/features/receipts/repositories/receiptRepository';
+import { createSaveReceiptSession } from '@/features/receipts/utils/saveReceiptSession';
 import {
   calculateReceiptSplit,
   type ReceiptSplitResult,
@@ -22,6 +25,11 @@ export default function ReceiptSummaryScreen() {
   const activeDraft = useReceiptDraftStore((state) => state.draft);
   const resetDraft = useReceiptDraftStore((state) => state.resetDraft);
   const navigation = useNavigation();
+  const [session] = useState(() => createSaveReceiptSession(receiptRepository));
+  const [formOpen, setFormOpen] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState('');
+  const [lastName, setLastName] = useState('');
   const [closingDraft, setClosingDraft] = useState<typeof activeDraft>(null);
   const draft = activeDraft ?? closingDraft;
   const result = useMemo<ReceiptSplitResult | null>(
@@ -31,6 +39,8 @@ export default function ReceiptSummaryScreen() {
   const errorCode = result?.ok === false ? result.error.code : null;
   const shouldRedirect = !result || errorCode === 'NO_ITEMS'
     || errorCode === 'NOT_ENOUGH_PARTICIPANTS' || errorCode === 'UNASSIGNED_ITEM';
+
+  usePreventRemove(formOpen && !closingDraft, () => {});
 
   useEffect(() => {
     if (!closingDraft || activeDraft !== null) return;
@@ -53,11 +63,38 @@ export default function ReceiptSummaryScreen() {
     if (closingDraft || shouldRedirect) return;
 
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (session.isSaving()) return true;
       returnToAssignments();
       return true;
     });
     return () => subscription.remove();
-  }, [closingDraft, shouldRedirect]));
+  }, [closingDraft, shouldRedirect, session]));
+
+  function finishReceipt() {
+    setFormOpen(false);
+    setClosingDraft(draft);
+    resetDraft();
+  }
+
+  async function handleSave(name: string) {
+    if (!draft || session.isSaving()) return;
+    setSaving(true);
+    setLastName(name);
+    setSaveError('');
+    try {
+      if (await session.save(draft, name)) finishReceipt();
+    } catch (error) {
+      setSaving(false);
+      const code = error instanceof Error ? error.message : '';
+      if (code === 'RECEIPT_CONFLICT') {
+        setSaveError('A different receipt already uses this ID. Nothing was overwritten.');
+      } else if (code === 'SAVE_UNCONFIRMED') {
+        setSaveError("Couldn't confirm the save. Try again with the same name.");
+      } else {
+        setSaveError("Couldn't save this receipt. Your draft is still here. Please try again.");
+      }
+    }
+  }
 
   function confirmClose() {
     Alert.alert('Close without saving?', "This receipt and its split won't be saved to your history.", [
@@ -65,10 +102,7 @@ export default function ReceiptSummaryScreen() {
       {
         text: 'Close',
         style: 'destructive',
-        onPress: () => {
-          setClosingDraft(draft);
-          resetDraft();
-        },
+        onPress: finishReceipt,
       },
     ]);
   }
@@ -82,7 +116,7 @@ export default function ReceiptSummaryScreen() {
       <StatusBar style="dark" />
       <ScrollView contentContainerStyle={styles.content} contentInsetAdjustmentBehavior="never">
         <View style={styles.backAction}>
-          <Button title="Back" variant="secondary" onPress={returnToAssignments} />
+          <Button title="Back" variant="secondary" onPress={returnToAssignments} disabled={saving} />
         </View>
 
         {result.ok ? (
@@ -115,10 +149,11 @@ export default function ReceiptSummaryScreen() {
             </View>
 
             <View style={styles.footer}>
-              <Button title="Save receipt" onPress={() => {}} disabled />
+              <Button title="Save receipt" onPress={() => setFormOpen(true)} disabled={saving} />
               <Pressable
                 accessibilityRole="button"
                 onPress={confirmClose}
+                disabled={saving}
                 style={({ pressed }) => [styles.closeAction, pressed && styles.closePressed]}
               >
                 <Text style={styles.closeLabel}>Close without saving</Text>
@@ -132,6 +167,23 @@ export default function ReceiptSummaryScreen() {
           </View>
         )}
       </ScrollView>
+      {formOpen && result.ok && (
+        <SaveReceiptForm
+          initialName={lastName}
+          total={formatPriceMinor(result.split.totalMinor, result.split.currencyCode)}
+          itemCount={draft.items.length}
+          participantCount={draft.participants.length}
+          saving={saving}
+          error={saveError}
+          onSave={handleSave}
+          onClose={() => {
+            if (session.isSaving()) return false;
+            setSaveError('');
+            setFormOpen(false);
+            return true;
+          }}
+        />
+      )}
     </SafeAreaView>
   );
 }
