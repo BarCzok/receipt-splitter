@@ -18,22 +18,26 @@ export function parseQuantity(input: string, unit: ItemUnit): number | null {
   return isValidQuantity(quantity, unit) ? quantity : null;
 }
 
-export function parsePriceMinor(input: string): number | null {
-  const normalized = input.trim().replace(',', '.');
-  if (!/^(?:\d+(?:\.\d{1,2})?|\.\d{1,2})$/.test(normalized)) {
-    return null;
-  }
+export function currencyDigits(currencyCode: string): number {
+  return currencyCode === 'PLN' || !/^[a-z]{3}$/i.test(currencyCode)
+    ? 2
+    : new Intl.NumberFormat('pl-PL', { style: 'currency', currency: currencyCode })
+      .resolvedOptions().maximumFractionDigits ?? 2;
+}
 
+export function parsePriceMinor(input: string, currencyCode = 'PLN'): number | null {
+  const normalized = input.trim().replace(',', '.');
+  if (!/^(?:\d+(?:\.\d+)?|\.\d+)$/.test(normalized)) return null;
+
+  const digits = currencyDigits(currencyCode);
   const [whole, fraction = ''] = normalized.split('.');
-  const minor = Number(`${whole}${fraction.padEnd(2, '0')}`);
+  if (fraction.length > digits) return null;
+  const minor = Number(whole + fraction.padEnd(digits, '0'));
   return isValidPriceMinor(minor) ? minor : null;
 }
 
 export function formatPriceMinor(minor: number, currencyCode = 'PLN'): string {
-  const fractionDigits = currencyCode === 'PLN' || !/^[a-z]{3}$/i.test(currencyCode)
-    ? 2
-    : new Intl.NumberFormat('pl-PL', { style: 'currency', currency: currencyCode })
-      .resolvedOptions().maximumFractionDigits ?? 2;
+  const fractionDigits = currencyDigits(currencyCode);
   if (fractionDigits === 0) return `${minor} ${currencyCode}`;
 
   const digits = String(minor).padStart(fractionDigits + 1, '0');

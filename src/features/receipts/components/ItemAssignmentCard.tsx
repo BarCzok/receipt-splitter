@@ -7,6 +7,7 @@ import { formatPriceMinor } from '@/utils/receiptInput';
 
 type ItemAssignmentCardProps = {
   item: ReceiptItem;
+  currencyCode?: string;
   participants: readonly Participant[];
   participantIds: readonly Participant['id'][];
   onToggleParticipant: (participantId: Participant['id']) => string | null;
@@ -15,7 +16,7 @@ type ItemAssignmentCardProps = {
 };
 
 export function ItemAssignmentCard({
-  item, participants, participantIds, onToggleParticipant, onSelectAll, onClear,
+  item, currencyCode, participants, participantIds, onToggleParticipant, onSelectAll, onClear,
 }: ItemAssignmentCardProps) {
   const [error, setError] = useState<string | null>(null);
   const allSelected = participantIds.length === participants.length;
@@ -27,7 +28,7 @@ export function ItemAssignmentCard({
           <Text accessibilityRole="header" style={styles.label}>{item.name}</Text>
           <Text style={styles.description}>{String(item.quantity).replace('.', ',')} {item.unit}</Text>
         </View>
-        <Text style={[styles.label, styles.price]}>{formatPriceMinor(item.totalPriceMinor)}</Text>
+        <Text style={[styles.label, styles.price]}>{formatPriceMinor(item.totalPriceMinor, currencyCode)}</Text>
       </View>
 
       <View style={styles.chips}>

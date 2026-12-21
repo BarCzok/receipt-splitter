@@ -17,6 +17,7 @@ import { Button } from '@/components/ui/Button';
 import { theme } from '@/constants/theme';
 
 type SaveReceiptFormProps = {
+  editing: boolean;
   initialName: string;
   total: string;
   itemCount: number;
@@ -28,8 +29,9 @@ type SaveReceiptFormProps = {
 };
 
 export function SaveReceiptForm({
-  initialName, total, itemCount, participantCount, saving, error, onSave, onClose,
+  editing, initialName, total, itemCount, participantCount, saving, error, onSave, onClose,
 }: SaveReceiptFormProps) {
+  const title = editing ? 'Save changes' : 'Save receipt';
   const [name, setName] = useState(initialName);
   const [keyboardOverlap, setKeyboardOverlap] = useState(0);
   const isClosing = useRef(false);
@@ -87,7 +89,7 @@ export function SaveReceiptForm({
                 keyboardShouldPersistTaps="handled"
                 contentInsetAdjustmentBehavior="never"
               >
-                <Text accessibilityRole="header" style={styles.heading}>Save receipt</Text>
+                <Text accessibilityRole="header" style={styles.heading}>{title}</Text>
                 <View style={styles.textGroup}>
                   <Text style={styles.label}>Receipt name</Text>
                   <TextInput
@@ -111,7 +113,7 @@ export function SaveReceiptForm({
                     {error}
                   </Text>
                 ) : null}
-                <Button title={saving ? 'Saving…' : 'Save receipt'} onPress={submit} disabled={saving} />
+                <Button title={saving ? 'Saving…' : title} onPress={submit} disabled={saving} />
                 <Button title="Cancel" variant="secondary" onPress={closeForm} disabled={saving} />
               </ScrollView>
             </SafeAreaView>

@@ -3,6 +3,7 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 import { getDatabase } from '@/database/database';
 import type { Receipt, ReceiptDraft } from '@/types/receipt';
 import { isValidPriceMinor } from '@/utils/receiptInput';
+import { editableData } from '../utils/editableData';
 import { hasValidMetadata, isValidId, parseReceipt } from '../utils/receiptValidation';
 
 export type ReceiptListItem = Pick<Receipt, 'id' | 'name' | 'createdAt' | 'currencyCode'> & {
@@ -101,20 +102,6 @@ async function readReceipt(database: SQLiteDatabase, id: string): Promise<Receip
   } catch (cause) {
     throw new Error('CORRUPTED_RECEIPT', { cause });
   }
-}
-
-// Item and participant order affect the display and split. Assignment order does not.
-function editableData(receipt: ReceiptDraft) {
-  const assigned = new Map(receipt.assignments.map(a => [a.itemId, a.participantIds]));
-  return JSON.stringify({
-    name: receipt.name,
-    currencyCode: receipt.currencyCode,
-    items: receipt.items.map(({ id, name, quantity, unit, totalPriceMinor }) => ({
-      id, name, quantity, unit, totalPriceMinor,
-      participantIds: assigned.get(id)?.slice().sort(),
-    })),
-    participants: receipt.participants.map(({ id, name }) => ({ id, name })),
-  });
 }
 
 export async function updateReceipt(id: string, draft: ReceiptDraft): Promise<Receipt> {

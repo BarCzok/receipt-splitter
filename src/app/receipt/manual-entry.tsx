@@ -14,6 +14,9 @@ import { formatPriceMinor } from '@/utils/receiptInput';
 const emptyItems: readonly ReceiptItem[] = [];
 
 export default function ManualReceiptEntryScreen() {
+  const currencyCode = useReceiptDraftStore(state => state.draft?.currencyCode);
+  const editing = useReceiptDraftStore(state => state.editingReceipt !== null);
+  const changed = useReceiptDraftStore(state => state.hasEditChanges());
   const draftItems = useReceiptDraftStore((state) => state.draft?.items);
   const startDraft = useReceiptDraftStore((state) => state.startDraft);
   const resetDraft = useReceiptDraftStore((state) => state.resetDraft);
@@ -37,15 +40,15 @@ export default function ManualReceiptEntryScreen() {
 
   useEffect(() => {
     const unsubscribe = navigation.addListener('removed', () => {
-      const { draft } = useReceiptDraftStore.getState();
-      if (draft && draft.items.length === 0) resetDraft();
+      const { draft, editingReceipt } = useReceiptDraftStore.getState();
+      if (draft && (editingReceipt || draft.items.length === 0)) resetDraft();
     });
 
     // Expo Router emits `removed` after the component's effect cleanup.
     return () => queueMicrotask(unsubscribe);
   }, [navigation, resetDraft]);
 
-  usePreventRemove(items.length > 0, ({ repeat }) => {
+  usePreventRemove(editing ? changed : items.length > 0, ({ repeat }) => {
     if (isDiscardPromptOpen.current) return;
 
     function discardDraft() {
@@ -55,16 +58,21 @@ export default function ManualReceiptEntryScreen() {
     }
 
     const currentDraft = useReceiptDraftStore.getState().draft;
-    if (!currentDraft?.items.length) {
+    if (!currentDraft || (!editing && !currentDraft.items.length)) {
       discardDraft();
       return;
     }
 
     isDiscardPromptOpen.current = true;
-    Alert.alert('Discard receipt?', 'Your added items will be lost.', [
-      { text: 'Keep editing', style: 'cancel', onPress: () => { isDiscardPromptOpen.current = false; } },
-      { text: 'Discard', style: 'destructive', onPress: discardDraft },
-    ], { cancelable: false });
+    Alert.alert(
+      editing ? 'Discard changes?' : 'Discard receipt?',
+      editing ? "Your changes won't be saved." : 'Your added items will be lost.',
+      [
+        { text: 'Keep editing', style: 'cancel', onPress: () => { isDiscardPromptOpen.current = false; } },
+        { text: 'Discard', style: 'destructive', onPress: discardDraft },
+      ],
+      { cancelable: false },
+    );
   });
 
   useFocusEffect(useCallback(() => {
@@ -132,7 +140,7 @@ export default function ManualReceiptEntryScreen() {
                   <Text style={styles.label}>{item.name}</Text>
                   <Text style={styles.description}>{String(item.quantity).replace('.', ',')} {item.unit}</Text>
                 </View>
-                <Text style={[styles.label, styles.itemPrice]}>{formatPriceMinor(item.totalPriceMinor)}</Text>
+                <Text style={[styles.label, styles.itemPrice]}>{formatPriceMinor(item.totalPriceMinor, currencyCode)}</Text>
                 <Text style={styles.itemChevron} accessible={false} importantForAccessibility="no">›</Text>
               </Pressable>
             ))
@@ -141,7 +149,7 @@ export default function ManualReceiptEntryScreen() {
         </View>
 
         <View style={styles.card} accessible accessibilityLiveRegion="polite">
-          <Text style={styles.label}>Total: {formatPriceMinor(totalPriceMinor)}</Text>
+          <Text style={styles.label}>Total: {formatPriceMinor(totalPriceMinor, currencyCode)}</Text>
           <Text style={styles.description}>
             {items.length} {items.length === 1 ? 'item' : 'items'}
           </Text>
@@ -157,6 +165,7 @@ export default function ManualReceiptEntryScreen() {
       <ReceiptItemForm
         key={formSession.id}
         visible={formSession.visible}
+        currencyCode={currencyCode}
         initialItem={formSession.item}
         onSave={saveItem}
         onDelete={removeItem}

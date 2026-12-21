@@ -7,7 +7,7 @@ import { theme } from '@/constants/theme';
 
 const destructiveColor = '#A52626';
 
-export function ReceiptActionsMenu({ onDelete }: { onDelete: () => void }) {
+export function ReceiptActionsMenu({ onEdit, onDelete }: { onEdit: () => void; onDelete: () => void }) {
   const [open, setOpen] = useState(false);
   const confirming = useRef(false);
 
@@ -57,10 +57,23 @@ export function ReceiptActionsMenu({ onDelete }: { onDelete: () => void }) {
               style={StyleSheet.absoluteFill}
             />
             <View style={styles.position} pointerEvents="box-none">
-              <Pressable accessibilityRole="button" onPress={confirmDelete} style={styles.action}>
-                <SymbolView name={{ ios: 'trash', android: 'delete' }} size={20} tintColor={destructiveColor} />
-                <Text style={styles.label}>Delete receipt</Text>
-              </Pressable>
+              <View style={styles.menu}>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => {
+                    close();
+                    onEdit();
+                  }}
+                  style={styles.action}
+                >
+                  <SymbolView name={{ ios: 'pencil', android: 'edit' }} size={20} tintColor={theme.colors.primary} />
+                  <Text style={[styles.label, styles.edit]}>Edit receipt</Text>
+                </Pressable>
+                <Pressable accessibilityRole="button" onPress={confirmDelete} style={styles.action}>
+                  <SymbolView name={{ ios: 'trash', android: 'delete' }} size={20} tintColor={destructiveColor} />
+                  <Text style={styles.label}>Delete receipt</Text>
+                </Pressable>
+              </View>
             </View>
           </SafeAreaView>
         </SafeAreaProvider>
@@ -80,6 +93,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: theme.spacing.xl,
     paddingTop: theme.spacing.lg + 48,
   },
+  menu: { borderRadius: theme.radii.lg, backgroundColor: theme.colors.surface },
+  edit: { color: theme.colors.primary },
   action: {
     flexDirection: 'row',
     alignItems: 'center',

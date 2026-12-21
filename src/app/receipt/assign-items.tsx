@@ -16,6 +16,7 @@ function returnToParticipants() {
 }
 
 export default function AssignItemsScreen() {
+  const currencyCode = useReceiptDraftStore(state => state.draft?.currencyCode);
   const items = useReceiptDraftStore((state) => state.draft?.items);
   const participants = useReceiptDraftStore((state) => state.draft?.participants);
   const assignments = useReceiptDraftStore((state) => state.draft?.assignments);
@@ -69,6 +70,7 @@ export default function AssignItemsScreen() {
           {items.map((item) => (
             <ItemAssignmentCard
               key={item.id}
+              currencyCode={currencyCode}
               item={item}
               participants={participants}
               participantIds={assignmentByItem.get(item.id) ?? unassignedParticipantIds}

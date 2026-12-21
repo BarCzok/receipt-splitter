@@ -542,3 +542,138 @@ test('A SQLite error after UPDATE rolls back all columns', async t => {
   await assert.rejects(db.updateReceipt(receipt.id, { ...draft, name: 'Failed' }), /UPDATE_FAILED/);
   assert.deepEqual(await connection.getFirstAsync('SELECT * FROM receipts'), before);
 });
+
+const { useReceiptDraftStore: store } = await import('@/store/receiptDraftStore');
+const { parsePriceMinor, formatPriceMinor } = await import('@/utils/receiptInput');
+
+test('Editing creates an independent working copy and avoids existing item and participant IDs', t => {
+  const saved = {
+    ...receipt, currencyCode: 'EUR',
+    items: [{ ...item, id: 'item-1' }],
+    participants: [{ id: 'participant-1', name: 'A' }, { id: 'participant-2', name: 'B' }],
+    assignments: [{ itemId: 'item-1', participantIds: ['participant-1', 'participant-2'] }],
+  };
+  const actions = store.getState();
+  t.after(actions.resetDraft);
+  assert.equal(actions.startEditing(saved), null);
+  const copy = store.getState().draft;
+  assert.equal(store.getState().editingReceipt.id, saved.id);
+  assert.equal(copy.name, saved.name);
+  assert.equal(copy.currencyCode, 'EUR');
+  assert.equal(actions.hasEditChanges(), false);
+  assert.notEqual(copy.items[0], saved.items[0]);
+  assert.notEqual(copy.participants[0], saved.participants[0]);
+  assert.notEqual(copy.assignments[0].participantIds, saved.assignments[0].participantIds);
+  assert.equal(actions.addItem({ name: 'Soup', quantity: 1, unit: 'pcs', totalPriceMinor: 125 }), null);
+  assert.equal(actions.addParticipant('C'), null);
+  const working = store.getState().draft;
+  assert.equal(new Set(working.items.map(i => i.id)).size, 2);
+  assert.equal(new Set(working.participants.map(p => p.id)).size, 3);
+  assert.equal(actions.hasEditChanges(), true);
+  actions.removeParticipant('participant-1');
+  assert.deepEqual(store.getState().draft.assignments[0].participantIds, ['participant-2']);
+  assert.equal(saved.assignments[0].participantIds.length, 2);
+  actions.removeItem('item-1');
+  assert.deepEqual(store.getState().draft.assignments, []);
+});
+
+test('Neither a new draft nor an active edit can be silently replaced', t => {
+  const actions = store.getState();
+  t.after(actions.resetDraft);
+  assert.equal(actions.startDraft(), null);
+  const active = store.getState().draft;
+  assert.ok(actions.startEditing(receipt));
+  assert.equal(store.getState().draft, active);
+  actions.resetDraft();
+  actions.startEditing(receipt);
+  assert.ok(actions.startDraft());
+  assert.ok(actions.startEditing({ ...receipt, id: 'other' }));
+  assert.equal(store.getState().editingReceipt.id, receipt.id);
+});
+
+test('Reverting changes clears dirty state and discarding the last item leaves SQLite intact', async t => {
+  const db = await setup(t);
+  const actions = store.getState();
+  t.after(actions.resetDraft);
+  await db.saveReceipt(receipt);
+  actions.startEditing(await db.getReceiptById(receipt.id));
+  actions.toggleItemParticipant('i', 'b');
+  assert.equal(actions.hasEditChanges(), true);
+  actions.toggleItemParticipant('i', 'b');
+  assert.equal(actions.hasEditChanges(), false);
+  actions.removeItem('i');
+  assert.equal(actions.hasEditChanges(), true);
+  actions.resetDraft();
+  assert.equal(store.getState().draft, null);
+  assert.equal(store.getState().editingReceipt, null);
+  assert.deepEqual(await db.getReceiptById(receipt.id), receipt);
+});
+
+test('Edit retries update only once on double tap, then resets to creation mode', async t => {
+  const db = await setup(t);
+  const actions = store.getState();
+  t.after(actions.resetDraft);
+  await db.saveReceipt(receipt);
+  actions.startEditing(receipt);
+  actions.updateParticipant('a', 'Anna');
+  const working = store.getState().draft;
+  let attempts = 0;
+  const session = createSaveReceiptSession({
+    async updateReceipt(id, changes) {
+      attempts++;
+      if (attempts === 1) throw new Error('UPDATE_FAILED');
+      return db.updateReceipt(id, changes);
+    },
+  });
+  await assert.rejects(session.save(working, 'Dinner', receipt.id), /UPDATE_FAILED/);
+  assert.equal(store.getState().draft, working);
+  assert.equal(session.isSaving(), false);
+  const retry = session.save(working, '  Dinner   out ', receipt.id);
+  assert.equal(await session.save(working, 'Duplicate', receipt.id), false);
+  assert.equal(await retry, true);
+  assert.equal(attempts, 2);
+  actions.resetDraft();
+  const saved = await db.getReceiptById(receipt.id);
+  assert.equal(saved.name, 'Dinner out');
+  assert.equal(saved.participants[0].name, 'Anna');
+  assert.equal(saved.createdAt, receipt.createdAt);
+  assert.ok(saved.updatedAt);
+  assert.equal((await db.getReceipts()).length, 1);
+  assert.equal(actions.startDraft(), null);
+  assert.equal(store.getState().editingReceipt, null);
+  assert.deepEqual(store.getState().draft.items, []);
+});
+
+test('Saving an untouched legacy name does not mark the receipt as edited', async t => {
+  const db = await setup(t);
+  const original = { ...receipt, name: '' };
+  await db.saveReceipt(original);
+  const session = createSaveReceiptSession(db);
+  assert.equal(await session.save({ ...draft, name: '' }, '', original.id), true);
+  assert.deepEqual(await db.getReceiptById(original.id), original);
+});
+
+test('Item prices round-trip in the original currency without changing PLN defaults', () => {
+  for (const code of ['PLN', 'EUR', 'JPY', 'KWD']) {
+    assert.equal(parsePriceMinor(formatPriceMinor(1234, code).split(' ')[0], code), 1234);
+  }
+  assert.equal(parsePriceMinor('12,34'), 1234);
+  assert.equal(parsePriceMinor('12,345'), null);
+  assert.equal(parsePriceMinor('12,3', 'JPY'), null);
+});
+
+test('A pending name edit survives step changes and is cleared by discard', t => {
+  const actions = store.getState();
+  t.after(actions.resetDraft);
+  actions.startEditing(receipt);
+  actions.setEditName('Dinner');
+  actions.updateParticipant('a', 'Anna');
+  assert.equal(store.getState().draft.name, 'Dinner');
+  assert.equal(store.getState().editingReceipt.name, receipt.name);
+  actions.updateParticipant('a', 'A');
+  assert.equal(actions.hasEditChanges(), true);
+  actions.setEditName(receipt.name);
+  assert.equal(actions.hasEditChanges(), false);
+  actions.resetDraft();
+  assert.equal(store.getState().draft, null);
+});

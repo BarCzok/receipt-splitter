@@ -12,6 +12,7 @@ import { ReceiptItemDetailsCard } from '@/features/receipts/components/ReceiptIt
 import { deleteReceipt, getReceiptById } from '@/features/receipts/repositories/receiptRepository';
 import { calculateReceiptSplit, type ReceiptSplit } from '@/features/receipts/utils/calculateReceiptSplit';
 import { isValidId } from '@/features/receipts/utils/receiptValidation';
+import { useReceiptDraftStore } from '@/store/receiptDraftStore';
 import type { Participant, Receipt } from '@/types/receipt';
 import { formatPriceMinor } from '@/utils/receiptInput';
 
@@ -62,18 +63,48 @@ function ReceiptDetails({ id }: { id: string }) {
   const [tab, setTab] = useState<'Split' | 'Items'>('Split');
   const [retry, setRetry] = useState(0);
 
+  const [editError, setEditError] = useState('');
+  const [openingEdit, setOpeningEdit] = useState(false);
+  const editLocked = useRef(false);
+  const focused = useRef(false);
   const [deletion, setDeletion] = useState<'idle' | 'pending' | 'done' | 'failed'>('idle');
   const deleteLocked = useRef(false);
-  const busy = deletion === 'pending' || deletion === 'done';
+  const busy = openingEdit || deletion === 'pending' || deletion === 'done';
 
-  usePreventRemove(deletion === 'pending', () => {});
+  usePreventRemove(openingEdit || deletion === 'pending', () => {});
 
   useEffect(() => {
     if (deletion === 'done') goBack();
   }, [deletion]);
 
+  async function handleEdit() {
+    if (editLocked.current || deleteLocked.current) return;
+    editLocked.current = true;
+    setOpeningEdit(true);
+    setEditError('');
+    try {
+      const receipt = await getReceiptById(id);
+      if (!focused.current) return;
+      if (!receipt) {
+        setDetails('missing');
+        return;
+      }
+      const error = useReceiptDraftStore.getState().startEditing(receipt);
+      if (error) {
+        setEditError(error);
+        return;
+      }
+      router.push('/receipt/manual-entry');
+    } catch {
+      setEditError("Couldn't open this receipt for editing. Please try again.");
+    } finally {
+      editLocked.current = false;
+      setOpeningEdit(false);
+    }
+  }
+
   async function handleDelete() {
-    if (deleteLocked.current || typeof details === 'string') return;
+    if (editLocked.current || deleteLocked.current || typeof details === 'string') return;
     deleteLocked.current = true;
     setDeletion('pending');
     try {
@@ -89,13 +120,15 @@ function ReceiptDetails({ id }: { id: string }) {
   useFocusEffect(useCallback(() => {
     if (deleteLocked.current) return;
 
+    focused.current = true;
     let active = true;
-    const back = BackHandler.addEventListener('hardwareBackPress', () => deleteLocked.current || goBack());
+    const back = BackHandler.addEventListener('hardwareBackPress', () => editLocked.current || deleteLocked.current || goBack());
     setDetails('loading');
     loadDetails(id).then(value => {
       if (active) setDetails(value);
     });
     return () => {
+      focused.current = false;
       active = false;
       back.remove();
     };
@@ -108,11 +141,12 @@ function ReceiptDetails({ id }: { id: string }) {
         <View style={styles.backAction}>
           <Button title="Back" variant="secondary" disabled={busy} onPress={goBack} />
           {busy ? (
-            <Text accessibilityLiveRegion="polite" style={styles.description}>Deleting…</Text>
+            <Text accessibilityLiveRegion="polite" style={styles.description}>{openingEdit ? 'Loading…' : 'Deleting…'}</Text>
           ) : typeof details !== 'string' && (
-            <ReceiptActionsMenu onDelete={handleDelete} />
+            <ReceiptActionsMenu onEdit={handleEdit} onDelete={handleDelete} />
           )}
         </View>
+        {editError ? <Text accessibilityRole="alert" style={styles.description}>{editError}</Text> : null}
         {deletion === 'failed' && (
           <Text accessibilityRole="alert" style={styles.description}>
             Couldn't delete this receipt. Open the actions menu to try again.
@@ -136,6 +170,13 @@ function ReceiptDetails({ id }: { id: string }) {
                   day: '2-digit', month: '2-digit', year: 'numeric',
                 })}
               </Text>
+              {details.receipt.updatedAt && (
+                <Text style={styles.edited}>
+                  Edited {new Date(details.receipt.updatedAt).toLocaleString('en-GB', {
+                    day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit',
+                  })}
+                </Text>
+              )}
             </View>
             <View style={styles.totalCard}>
               <Text accessibilityRole="header" style={styles.heading}>Receipt total</Text>
@@ -215,6 +256,7 @@ const styles = StyleSheet.create({
     fontWeight: theme.fontWeights.semibold,
     color: theme.colors.textPrimary,
   },
+  edited: { fontSize: theme.fontSizes.caption, color: theme.colors.textSecondary },
   description: {
     fontSize: theme.fontSizes.body,
     color: theme.colors.textSecondary,

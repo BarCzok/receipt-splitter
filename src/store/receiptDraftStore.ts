@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 
-import type { ItemAssignment, ItemUnit, Participant, ReceiptDraft, ReceiptItem } from '@/types/receipt';
+import type { ItemAssignment, ItemUnit, Participant, Receipt, ReceiptDraft, ReceiptItem } from '@/types/receipt';
+import { editableData } from '@/features/receipts/utils/editableData';
 import { isValidPriceMinor, isValidQuantity } from '../utils/receiptInput';
 
 type ItemInput = Omit<ReceiptItem, 'id'>;
@@ -8,6 +9,10 @@ type DraftActionResult = string | null;
 
 type ReceiptDraftStore = {
   draft: ReceiptDraft | null;
+  editingReceipt: Receipt | null;
+  startEditing: (receipt: Receipt) => DraftActionResult;
+  hasEditChanges: () => boolean;
+  setEditName: (name: string) => void;
   startDraft: () => DraftActionResult;
   resetDraft: () => void;
   addItem: (input: ItemInput) => DraftActionResult;
@@ -74,6 +79,30 @@ export const useReceiptDraftStore = create<ReceiptDraftStore>()((set, get) => {
 
   return {
     draft: null,
+    editingReceipt: null,
+    startEditing(receipt) {
+      if (get().draft) return 'Finish the active receipt before editing another one.';
+
+      const draft: ReceiptDraft = {
+        name: receipt.name,
+        currencyCode: receipt.currencyCode,
+        items: receipt.items.map(item => ({ ...item })),
+        participants: receipt.participants.map(person => ({ ...person })),
+        assignments: receipt.assignments.map(({ itemId, participantIds }) => ({
+          itemId, participantIds: [...participantIds],
+        })),
+      };
+      set({ draft, editingReceipt: receipt });
+      return null;
+    },
+    setEditName(name) {
+      const { draft, editingReceipt } = get();
+      if (draft && editingReceipt && draft.name !== name) set({ draft: { ...draft, name } });
+    },
+    hasEditChanges() {
+      const { draft, editingReceipt } = get();
+      return !!draft && !!editingReceipt && editableData(draft) !== editableData(editingReceipt);
+    },
     startDraft() {
       if (get().draft) return 'A receipt draft is already active.';
 
@@ -81,7 +110,7 @@ export const useReceiptDraftStore = create<ReceiptDraftStore>()((set, get) => {
       return null;
     },
     resetDraft() {
-      set({ draft: null });
+      set({ draft: null, editingReceipt: null });
     },
     addItem(input) {
       const { draft } = get();
@@ -90,6 +119,7 @@ export const useReceiptDraftStore = create<ReceiptDraftStore>()((set, get) => {
       const error = getItemError(input, draft.items);
       if (error !== null) return error;
 
+      while (draft.items.some(item => item.id === `item-${nextItemNumber}`)) nextItemNumber++;
       const item = { ...input, name: input.name.trim(), id: `item-${nextItemNumber++}` };
       set({ draft: { ...draft, items: [...draft.items, item] } });
       return null;
@@ -129,6 +159,9 @@ export const useReceiptDraftStore = create<ReceiptDraftStore>()((set, get) => {
       const error = getParticipantNameError(normalizedName, draft.participants);
       if (error !== null) return error;
 
+      while (draft.participants.some(person => person.id === `participant-${nextParticipantNumber}`)) {
+        nextParticipantNumber++;
+      }
       const participant = { id: `participant-${nextParticipantNumber++}`, name: normalizedName };
       set({ draft: { ...draft, participants: [...draft.participants, participant] } });
       return null;

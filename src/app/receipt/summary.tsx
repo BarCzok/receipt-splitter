@@ -9,7 +9,7 @@ import { theme } from '@/constants/theme';
 import { ParticipantSummaryCard } from '@/features/receipts/components/ParticipantSummaryCard';
 import { SaveReceiptForm } from '@/features/receipts/components/SaveReceiptForm';
 import * as receiptRepository from '@/features/receipts/repositories/receiptRepository';
-import { createSaveReceiptSession } from '@/features/receipts/utils/saveReceiptSession';
+import { createSaveReceiptSession, receiptNameForSave } from '@/features/receipts/utils/saveReceiptSession';
 import {
   calculateReceiptSplit,
   type ReceiptSplitResult,
@@ -29,7 +29,10 @@ export default function ReceiptSummaryScreen() {
   const [formOpen, setFormOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
-  const [lastName, setLastName] = useState('');
+  // Keep the destination available after resetDraft clears the edit session.
+  const [editingId] = useState(() => useReceiptDraftStore.getState().editingReceipt?.id);
+  const editing = editingId !== undefined;
+  const [lastName, setLastName] = useState(activeDraft?.name ?? '');
   const [closingDraft, setClosingDraft] = useState<typeof activeDraft>(null);
   const draft = activeDraft ?? closingDraft;
   const result = useMemo<ReceiptSplitResult | null>(
@@ -45,6 +48,11 @@ export default function ReceiptSummaryScreen() {
   useEffect(() => {
     if (!closingDraft || activeDraft !== null) return;
 
+    if (editingId !== undefined) {
+      router.dismissTo({ pathname: '/receipt/details/[id]', params: { id: editingId } });
+      return;
+    }
+
     const stack = navigation.getState();
     if (!stack) {
       router.dismissTo('/');
@@ -57,7 +65,7 @@ export default function ReceiptSummaryScreen() {
       target: stack.key,
       payload: { ...stack, index: 0, routes: [home ?? { name: 'index' }] },
     });
-  }, [activeDraft, closingDraft, navigation]);
+  }, [activeDraft, closingDraft, editingId, navigation]);
 
   useFocusEffect(useCallback(() => {
     if (closingDraft || shouldRedirect) return;
@@ -82,11 +90,16 @@ export default function ReceiptSummaryScreen() {
     setLastName(name);
     setSaveError('');
     try {
-      if (await session.save(draft, name)) finishReceipt();
+      if (await session.save(draft, name, editingId)) finishReceipt();
     } catch (error) {
       setSaving(false);
       const code = error instanceof Error ? error.message : '';
-      if (code === 'RECEIPT_CONFLICT') {
+      if (editing) {
+        useReceiptDraftStore.getState().setEditName(receiptNameForSave(name, draft.name));
+        setSaveError(code === 'RECEIPT_NOT_FOUND'
+          ? 'This receipt no longer exists. Your changes have not been saved.'
+          : "Couldn't save changes. Your edits are still here. Please try again.");
+      } else if (code === 'RECEIPT_CONFLICT') {
         setSaveError('A different receipt already uses this ID. Nothing was overwritten.');
       } else if (code === 'SAVE_UNCONFIRMED') {
         setSaveError("Couldn't confirm the save. Try again with the same name.");
@@ -97,6 +110,13 @@ export default function ReceiptSummaryScreen() {
   }
 
   function confirmClose() {
+    if (editing) {
+      Alert.alert('Discard changes?', "Your changes won't be saved.", [
+        { text: 'Keep editing', style: 'cancel' },
+        { text: 'Discard', style: 'destructive', onPress: finishReceipt },
+      ]);
+      return;
+    }
     Alert.alert('Close without saving?', "This receipt and its split won't be saved to your history.", [
       { text: 'Cancel', style: 'cancel' },
       {
@@ -122,8 +142,8 @@ export default function ReceiptSummaryScreen() {
         {result.ok ? (
           <>
             <View style={styles.textGroup}>
-              <Text accessibilityRole="header" style={styles.title}>All split!</Text>
-              <Text style={styles.description}>{"Here's how much everyone owes."}</Text>
+              <Text accessibilityRole="header" style={styles.title}>{editing ? 'Review changes' : 'All split!'}</Text>
+              <Text style={styles.description}>{editing ? 'Review the updated receipt split.' : "Here's how much everyone owes."}</Text>
             </View>
 
             <View style={styles.totalCard}>
@@ -149,14 +169,14 @@ export default function ReceiptSummaryScreen() {
             </View>
 
             <View style={styles.footer}>
-              <Button title="Save receipt" onPress={() => setFormOpen(true)} disabled={saving} />
+              <Button title={editing ? 'Save changes' : 'Save receipt'} onPress={() => setFormOpen(true)} disabled={saving} />
               <Pressable
                 accessibilityRole="button"
                 onPress={confirmClose}
                 disabled={saving}
                 style={({ pressed }) => [styles.closeAction, pressed && styles.closePressed]}
               >
-                <Text style={styles.closeLabel}>Close without saving</Text>
+                <Text style={styles.closeLabel}>{editing ? 'Discard changes' : 'Close without saving'}</Text>
               </Pressable>
             </View>
           </>
@@ -169,6 +189,7 @@ export default function ReceiptSummaryScreen() {
       </ScrollView>
       {formOpen && result.ok && (
         <SaveReceiptForm
+          editing={editing}
           initialName={lastName}
           total={formatPriceMinor(result.split.totalMinor, result.split.currencyCode)}
           itemCount={draft.items.length}

@@ -1,7 +1,13 @@
 import type * as ReceiptRepository from '../repositories/receiptRepository';
 import type { Receipt, ReceiptDraft } from '@/types/receipt';
 
-type Repository = Pick<typeof ReceiptRepository, 'createReceiptFromDraft' | 'saveReceipt' | 'getReceiptById'>;
+type Repository = Pick<typeof ReceiptRepository, 'createReceiptFromDraft' | 'saveReceipt' | 'getReceiptById' | 'updateReceipt'>;
+
+export function receiptNameForSave(input: string, originalName?: string) {
+  // Preserve untouched legacy names, including empty ones.
+  if (input === originalName) return input;
+  return input.trim().replace(/\s+/g, ' ') || 'Untitled receipt';
+}
 
 // One session per Summary screen, including retries after closing the form.
 export function createSaveReceiptSession(repository: Repository) {
@@ -9,11 +15,15 @@ export function createSaveReceiptSession(repository: Repository) {
   let source: ReceiptDraft | undefined;
   let saving = false;
 
-  async function save(draft: ReceiptDraft, input: string): Promise<boolean> {
+  async function save(draft: ReceiptDraft, input: string, editingId?: string): Promise<boolean> {
     if (saving) return false;
     saving = true;
     try {
-      const name = input.trim().replace(/\s+/g, ' ') || 'Untitled receipt';
+      const name = receiptNameForSave(input, editingId === undefined ? undefined : draft.name);
+      if (editingId !== undefined) {
+        await repository.updateReceipt(editingId, { ...draft, name });
+        return true;
+      }
       if (!prepared || source !== draft) {
         prepared = await repository.createReceiptFromDraft({ ...draft, name });
         source = draft;

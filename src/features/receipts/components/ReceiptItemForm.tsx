@@ -17,10 +17,11 @@ import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { Button } from '@/components/ui/Button';
 import { theme } from '@/constants/theme';
 import type { ItemUnit, ReceiptItem } from '@/types/receipt';
-import { formatPriceMinor, parsePriceMinor, parseQuantity } from '@/utils/receiptInput';
+import { currencyDigits, formatPriceMinor, parsePriceMinor, parseQuantity } from '@/utils/receiptInput';
 
 type ReceiptItemFormProps = {
   visible: boolean;
+  currencyCode?: string;
   initialItem: ReceiptItem | null;
   onSave: (item: Omit<ReceiptItem, 'id'>) => string | null;
   onDelete: (itemId: ReceiptItem['id']) => string | null;
@@ -37,6 +38,7 @@ const itemUnits: { value: ItemUnit; label: string }[] = [
 
 export function ReceiptItemForm({
   visible,
+  currencyCode = 'PLN',
   initialItem,
   onSave,
   onDelete,
@@ -51,7 +53,7 @@ export function ReceiptItemForm({
     : '1');
   const [unit, setUnit] = useState<ItemUnit>(initialItem?.unit ?? 'pcs');
   const [price, setPrice] = useState(() => initialItem
-    ? formatPriceMinor(initialItem.totalPriceMinor).replace(/ PLN$/, '')
+    ? formatPriceMinor(initialItem.totalPriceMinor, currencyCode).split(' ')[0]
     : '');
   const [error, setError] = useState('');
   const [keyboardOverlap, setKeyboardOverlap] = useState(0);
@@ -89,7 +91,7 @@ export function ReceiptItemForm({
 
     const itemName = name.trim();
     const itemQuantity = parseQuantity(quantity, unit);
-    const itemPriceMinor = parsePriceMinor(price);
+    const itemPriceMinor = parsePriceMinor(price, currencyCode);
 
     if (!itemName) {
       setError('Enter an item name.');
@@ -100,7 +102,9 @@ export function ReceiptItemForm({
       return;
     }
     if (itemPriceMinor === null) {
-      setError('Enter a non-negative price with up to two decimal places in the supported range.');
+      setError(currencyCode === 'PLN'
+        ? 'Enter a non-negative price with up to two decimal places in the supported range.'
+        : `Enter a non-negative price with up to ${currencyDigits(currencyCode)} decimal places.`);
       return;
     }
     const saveError = onSave({
@@ -213,9 +217,9 @@ export function ReceiptItemForm({
                   </View>
                 </View>
                 <View style={styles.textGroup}>
-                  <Text style={styles.label}>Total price (PLN)</Text>
+                  <Text style={styles.label}>Total price ({currencyCode})</Text>
                   <TextInput
-                    accessibilityLabel="Total price (PLN)"
+                    accessibilityLabel={`Total price (${currencyCode})`}
                     accessibilityHint="Enter the final price for the whole line."
                     value={price}
                     onChangeText={setPrice}
