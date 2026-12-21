@@ -99,7 +99,16 @@ export default function HomeScreen() {
               <Text style={styles.description}>Your receipts will appear here.</Text>
             </View>
           ) : (
-            recent.map(receipt => <RecentReceiptCard key={receipt.id} receipt={receipt} />)
+            recent.map(receipt => (
+              <RecentReceiptCard
+                key={receipt.id}
+                receipt={receipt}
+                onPress={() => router.push({
+                  pathname: '/receipt/details/[id]',
+                  params: { id: receipt.id },
+                })}
+              />
+            ))
           )}
         </View>
       </ScrollView>

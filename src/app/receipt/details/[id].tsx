@@ -1,0 +1,213 @@
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
+import { useCallback, useState } from 'react';
+import { BackHandler, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+
+import { Button } from '@/components/ui/Button';
+import { theme } from '@/constants/theme';
+import { ParticipantSummaryCard } from '@/features/receipts/components/ParticipantSummaryCard';
+import { ReceiptItemDetailsCard } from '@/features/receipts/components/ReceiptItemDetailsCard';
+import { getReceiptById } from '@/features/receipts/repositories/receiptRepository';
+import { calculateReceiptSplit, type ReceiptSplit } from '@/features/receipts/utils/calculateReceiptSplit';
+import { isValidId } from '@/features/receipts/utils/receiptValidation';
+import type { Participant, Receipt } from '@/types/receipt';
+import { formatPriceMinor } from '@/utils/receiptInput';
+
+const messages = {
+  loading: 'Loading receipt…',
+  invalid: 'Invalid receipt ID.',
+  missing: 'Receipt not found.',
+  corrupted: 'This receipt contains damaged or inconsistent data.',
+  failed: "Couldn't load this receipt.",
+};
+
+type Details = { receipt: Receipt; split: ReceiptSplit; peopleByItem: Map<string, Participant[]> };
+
+async function loadDetails(id: string): Promise<Details | keyof typeof messages> {
+  if (!isValidId(id)) return 'invalid';
+  try {
+    const receipt = await getReceiptById(id);
+    if (!receipt) return 'missing';
+    const result = calculateReceiptSplit(receipt);
+    if (!result.ok) return 'corrupted';
+
+    const peopleByItem = new Map<string, Participant[]>();
+    for (const assignment of receipt.assignments) {
+      const ids = new Set(assignment.participantIds);
+      peopleByItem.set(assignment.itemId, receipt.participants.filter(person => ids.has(person.id)));
+    }
+    return { receipt, split: result.split, peopleByItem };
+  } catch (error) {
+    if (error instanceof Error && error.message === 'CORRUPTED_RECEIPT') return 'corrupted';
+    return 'failed';
+  }
+}
+
+function goBack() {
+  if (router.canGoBack()) router.back();
+  else router.replace('/');
+  return true;
+}
+
+export default function ReceiptDetailsScreen() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const receiptId = typeof id === 'string' ? id : '';
+  return <ReceiptDetails key={receiptId} id={receiptId} />;
+}
+
+function ReceiptDetails({ id }: { id: string }) {
+  const [details, setDetails] = useState<Details | keyof typeof messages>('loading');
+  const [tab, setTab] = useState<'Split' | 'Items'>('Split');
+  const [retry, setRetry] = useState(0);
+
+  useFocusEffect(useCallback(() => {
+    let active = true;
+    const back = BackHandler.addEventListener('hardwareBackPress', goBack);
+    setDetails('loading');
+    loadDetails(id).then(value => {
+      if (active) setDetails(value);
+    });
+    return () => {
+      active = false;
+      back.remove();
+    };
+  }, [id, retry]));
+
+  return (
+    <SafeAreaView style={styles.screen}>
+      <StatusBar style="dark" />
+      <ScrollView contentContainerStyle={styles.content} contentInsetAdjustmentBehavior="never">
+        <View style={styles.backAction}>
+          <Button title="Back" variant="secondary" onPress={goBack} />
+        </View>
+        {typeof details === 'string' ? (
+          <View style={styles.section}>
+            <Text accessibilityLiveRegion="polite" style={styles.description}>{messages[details]}</Text>
+            {details === 'failed' && (
+              <Button title="Try again" onPress={() => setRetry(value => value + 1)} />
+            )}
+          </View>
+        ) : (
+          <>
+            <View style={styles.textGroup}>
+              <Text accessibilityRole="header" style={styles.title}>
+                {details.receipt.name.trim() || 'Untitled receipt'}
+              </Text>
+              <Text style={styles.description}>
+                {new Date(details.receipt.createdAt).toLocaleDateString('pl-PL', {
+                  day: '2-digit', month: '2-digit', year: 'numeric',
+                })}
+              </Text>
+            </View>
+            <View style={styles.totalCard}>
+              <Text accessibilityRole="header" style={styles.heading}>Receipt total</Text>
+              <Text style={[styles.title, styles.accent]}>
+                {formatPriceMinor(details.split.totalMinor, details.split.currencyCode)}
+              </Text>
+              <Text style={styles.description}>
+                {details.receipt.items.length} {details.receipt.items.length === 1 ? 'item' : 'items'} · {details.receipt.participants.length} participants
+              </Text>
+            </View>
+            <View style={styles.tabs}>
+              {(['Split', 'Items'] as const).map(label => (
+                <Pressable
+                  key={label}
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected: tab === label }}
+                  onPress={() => setTab(label)}
+                  style={[styles.tab, tab === label && styles.selected]}
+                >
+                  <Text style={[styles.tabLabel, tab === label && styles.selectedLabel]}>{label}</Text>
+                </Pressable>
+              ))}
+            </View>
+            <View style={styles.section}>
+              {tab === 'Split' ? details.split.participants.map(participant => (
+                <ParticipantSummaryCard
+                  key={participant.participantId}
+                  participant={participant}
+                  currencyCode={details.split.currencyCode}
+                />
+              )) : details.receipt.items.map(item => (
+                <ReceiptItemDetailsCard
+                  key={item.id}
+                  item={item}
+                  participants={details.peopleByItem.get(item.id) ?? []}
+                  currencyCode={details.receipt.currencyCode}
+                />
+              ))}
+            </View>
+          </>
+        )}
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: {
+    flex: 1,
+    backgroundColor: theme.colors.background,
+  },
+  content: {
+    flexGrow: 1,
+    alignSelf: 'center',
+    width: '100%',
+    maxWidth: 560,
+    paddingHorizontal: theme.spacing.xl,
+    paddingTop: theme.spacing.lg,
+    paddingBottom: theme.spacing['2xl'],
+    gap: theme.spacing.xl,
+  },
+  backAction: {
+    alignSelf: 'flex-start',
+  },
+  textGroup: {
+    gap: theme.spacing.xs,
+  },
+  title: {
+    fontSize: theme.fontSizes.title,
+    fontWeight: theme.fontWeights.bold,
+    color: theme.colors.textPrimary,
+  },
+  heading: {
+    fontSize: theme.fontSizes.heading,
+    fontWeight: theme.fontWeights.semibold,
+    color: theme.colors.textPrimary,
+  },
+  description: {
+    fontSize: theme.fontSizes.body,
+    color: theme.colors.textSecondary,
+  },
+  totalCard: {
+    gap: theme.spacing.sm,
+    padding: theme.spacing.xl,
+    borderRadius: theme.radii.xl,
+    backgroundColor: theme.colors.primarySoft,
+  },
+  accent: {
+    color: theme.colors.primary,
+  },
+  section: { gap: theme.spacing.md },
+  tabs: {
+    flexDirection: 'row',
+    padding: theme.spacing.xs,
+    borderRadius: theme.radii.lg,
+    backgroundColor: theme.colors.primarySoft,
+  },
+  tab: {
+    flex: 1,
+    minHeight: 48,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: theme.radii.md,
+  },
+  selected: { backgroundColor: theme.colors.primary },
+  tabLabel: {
+    color: theme.colors.primary,
+    fontSize: theme.fontSizes.body,
+    fontWeight: theme.fontWeights.semibold,
+  },
+  selectedLabel: { color: theme.colors.surface },
+});

@@ -371,3 +371,27 @@ test('Home data starts empty and a fresh read places a new save ahead of older r
   const refreshed = await db.getReceipts();
   assert.deepEqual(refreshed.map(row => row.id), ['6', '5', '4', '3', '2', '1']);
 });
+
+test('Details restore item assignments, currency and remainder order from SQLite', async t => {
+  const db = await setup(t);
+  const saved = {
+    ...receipt,
+    currencyCode: 'EUR',
+    items: [{ ...item, totalPriceMinor: 101 }, { ...item, id: 'j', totalPriceMinor: 5 }],
+    assignments: [{ itemId: 'j', participantIds: ['c', 'b'] }, assignment],
+  };
+  await db.saveReceipt(saved);
+  const loaded = await db.getReceiptById(saved.id);
+  assert.deepEqual(loaded, saved);
+  const { split } = calculateReceiptSplit(loaded);
+  assert.equal(split.currencyCode, 'EUR');
+  assert.equal(split.totalMinor, 106);
+  assert.deepEqual(split.participants.map(p => [p.participantId, p.totalMinor, p.items.map(i => i.shareMinor)]),
+    [['a', 34, [34]], ['b', 37, [34, 3]], ['c', 35, [33, 2]]]);
+});
+
+test('Details distinguish invalid ID from unknown receipt', async t => {
+  const db = await setup(t);
+  await assert.rejects(db.getReceiptById('  '), /INVALID_ID/);
+  assert.equal(await db.getReceiptById('missing'), null);
+});

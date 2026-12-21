@@ -1,4 +1,4 @@
-import { StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { theme } from '@/constants/theme';
 import type { ReceiptListItem } from '@/features/receipts/repositories/receiptRepository';
@@ -10,9 +10,9 @@ const dateFormatter = new Intl.DateTimeFormat('pl-PL', {
   year: 'numeric',
 });
 
-export function RecentReceiptCard({ receipt }: { receipt: ReceiptListItem }) {
+export function RecentReceiptCard({ receipt, onPress }: { receipt: ReceiptListItem; onPress: () => void }) {
   return (
-    <View style={styles.card}>
+    <Pressable accessibilityRole="button" onPress={onPress} style={styles.card}>
       <View style={styles.icon} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
         <View style={styles.line} />
         <View style={styles.line} />
@@ -27,7 +27,7 @@ export function RecentReceiptCard({ receipt }: { receipt: ReceiptListItem }) {
       <Text style={styles.amount}>
         {formatPriceMinor(receipt.totalMinor, receipt.currencyCode)}
       </Text>
-    </View>
+    </Pressable>
   );
 }
 
