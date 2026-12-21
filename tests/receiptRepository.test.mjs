@@ -355,3 +355,19 @@ test('Matching ID and metadata with different assignments cannot confirm a save'
   assert.equal(session.isSaving(), false);
   assert.deepEqual(await db.getReceiptById(receipt.id), original);
 });
+
+test('Home data starts empty and a fresh read places a new save ahead of older receipts', async t => {
+  const db = await setup(t);
+  assert.deepEqual(await db.getReceipts(), []);
+
+  for (const day of [3, 5, 1, 4, 2]) {
+    await db.saveReceipt({
+      ...receipt, id: String(day), createdAt: `2026-01-0${day}T12:00:00.000Z`,
+    });
+  }
+  assert.deepEqual((await db.getReceipts()).map(row => row.id), ['5', '4', '3', '2', '1']);
+
+  await db.saveReceipt({ ...receipt, id: '6', createdAt: '2026-01-06T12:00:00.000Z' });
+  const refreshed = await db.getReceipts();
+  assert.deepEqual(refreshed.map(row => row.id), ['6', '5', '4', '3', '2', '1']);
+});

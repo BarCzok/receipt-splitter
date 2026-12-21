@@ -1,14 +1,33 @@
-import { router } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
+import { useCallback, useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Button } from '@/components/ui/Button';
 import { theme } from '@/constants/theme';
+import { RecentReceiptCard } from '@/features/receipts/components/RecentReceiptCard';
+import { getReceipts, type ReceiptListItem } from '@/features/receipts/repositories/receiptRepository';
 import { useReceiptDraftStore } from '@/store/receiptDraftStore';
 
 export default function HomeScreen() {
   const startDraft = useReceiptDraftStore((state) => state.startDraft);
+  const [recent, setRecent] = useState<ReceiptListItem[] | 'loading' | 'error'>('loading');
+  const [retry, setRetry] = useState(0);
+
+  useFocusEffect(useCallback(() => {
+    let active = true;
+    setRecent('loading');
+    getReceipts().then(
+      (receipts) => {
+        if (active) setRecent(receipts.slice(0, 5));
+      },
+      () => {
+        if (active) setRecent('error');
+      },
+    );
+    return () => { active = false; };
+  }, [retry]));
 
   function handleAddManually() {
     startDraft();
@@ -67,10 +86,21 @@ export default function HomeScreen() {
           <Text accessibilityRole="header" style={styles.heading}>
             Recent receipts
           </Text>
-          <View style={styles.emptyCard}>
-            <Text style={styles.emptyTitle}>No receipts yet.</Text>
-            <Text style={styles.description}>Your receipts will appear here.</Text>
-          </View>
+          {recent === 'loading' ? (
+            <Text style={styles.description}>Loading receipts…</Text>
+          ) : recent === 'error' ? (
+            <View style={styles.emptyCard}>
+              <Text accessibilityRole="alert" style={styles.description}>Couldn't load receipts.</Text>
+              <Button title="Try again" variant="secondary" onPress={() => setRetry(value => value + 1)} />
+            </View>
+          ) : recent.length === 0 ? (
+            <View style={styles.emptyCard}>
+              <Text style={styles.emptyTitle}>No receipts yet.</Text>
+              <Text style={styles.description}>Your receipts will appear here.</Text>
+            </View>
+          ) : (
+            recent.map(receipt => <RecentReceiptCard key={receipt.id} receipt={receipt} />)
+          )}
         </View>
       </ScrollView>
     </SafeAreaView>
