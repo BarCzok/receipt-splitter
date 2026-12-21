@@ -1,6 +1,6 @@
 import { openDatabaseAsync, type SQLiteDatabase } from 'expo-sqlite';
 
-const SCHEMA_VERSION = 1;
+const SCHEMA_VERSION = 2;
 let databasePromise: Promise<SQLiteDatabase> | undefined;
 
 async function migrate(database: SQLiteDatabase): Promise<void> {
@@ -22,6 +22,13 @@ async function migrate(database: SQLiteDatabase): Promise<void> {
         );
         CREATE INDEX receipts_created_at_idx ON receipts (created_at DESC, id DESC);
         PRAGMA user_version = 1;
+      `);
+    }
+
+    if (row.user_version < 2) {
+      await transaction.execAsync(`
+        ALTER TABLE receipts ADD COLUMN updated_at TEXT;
+        PRAGMA user_version = 2;
       `);
     }
   });

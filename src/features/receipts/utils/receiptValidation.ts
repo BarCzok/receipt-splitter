@@ -30,18 +30,23 @@ function isAssignment(value: unknown): value is ItemAssignment {
     && value.participantIds.every(isValidId);
 }
 
+function isUtcTimestamp(value: unknown): value is string {
+  return typeof value === 'string' && Number.isFinite(Date.parse(value))
+    && new Date(value).toISOString() === value;
+}
+
 export function hasValidMetadata(
   value: unknown,
 ): value is Pick<Receipt, 'id' | 'name' | 'createdAt' | 'currencyCode'> & Record<string, unknown> {
   return isObject(value) && isValidId(value.id)
     && typeof value.name === 'string' && !value.name.includes('\0')
     && typeof value.currencyCode === 'string' && /^[A-Z]{3}$/.test(value.currencyCode)
-    && typeof value.createdAt === 'string' && Number.isFinite(Date.parse(value.createdAt))
-    && new Date(value.createdAt).toISOString() === value.createdAt;
+    && isUtcTimestamp(value.createdAt);
 }
 
 function hasReceiptShape(value: unknown): value is Receipt {
   return hasValidMetadata(value)
+    && (value.updatedAt === null || isUtcTimestamp(value.updatedAt))
     && Array.isArray(value.items) && value.items.every(isItem)
     && Array.isArray(value.participants) && value.participants.every(hasIdAndName)
     && Array.isArray(value.assignments) && value.assignments.every(isAssignment);
@@ -49,6 +54,8 @@ function hasReceiptShape(value: unknown): value is Receipt {
 
 export function parseReceipt(json: string): { receipt: Receipt; totalMinor: number } {
   const receipt: unknown = JSON.parse(json);
+  // Version 1 snapshots have no edit timestamp.
+  if (isObject(receipt) && !('updatedAt' in receipt)) receipt.updatedAt = null;
   if (!hasReceiptShape(receipt)) {
     throw new Error('Invalid receipt structure');
   }

@@ -32,6 +32,8 @@ export type Receipt = {
   name: string;
   /** ISO 8601 timestamp in UTC. */
   createdAt: string;
+  /** Last edit in UTC, or null until the first change. */
+  updatedAt: string | null;
   /** ISO 4217 currency code shared by all items, such as PLN. */
   currencyCode: string;
   items: ReceiptItem[];

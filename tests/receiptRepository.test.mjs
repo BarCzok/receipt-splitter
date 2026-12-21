@@ -92,14 +92,14 @@ const draft = {
   participants: ['a', 'b', 'c'].map(id => ({ id, name: id.toUpperCase() })),
   assignments: [assignment],
 };
-const receipt = { ...draft, id: 'one', createdAt: '2026-01-01T00:00:00.000Z' };
+const receipt = { ...draft, id: 'one', createdAt: '2026-01-01T00:00:00.000Z', updatedAt: null };
 
 test('SQLite initializes once, creates the schema and index, and preserves data on restart', async t => {
   const db = await setup(t);
   const [first, second] = await Promise.all([db.getDatabase(), db.getDatabase()]);
   assert.equal(first, second);
   assert.equal(db.connections.length, 1);
-  assert.equal((await first.getFirstAsync('PRAGMA user_version')).user_version, 1);
+  assert.equal((await first.getFirstAsync('PRAGMA user_version')).user_version, 2);
   assert.ok(await first.getFirstAsync("SELECT name FROM sqlite_master WHERE name='receipts_created_at_idx'"));
   await db.saveReceipt(receipt);
   await first.closeAsync();
@@ -119,19 +119,19 @@ test('Failed migration rolls back CREATE TABLE and allows retry', async t => {
   assert.equal(seed.prepare("SELECT name FROM sqlite_master WHERE name='receipts'").get(), undefined);
   seed.exec('DROP TABLE receipts_created_at_idx');
   await db.getDatabase();
-  assert.equal(seed.prepare('PRAGMA user_version').get().user_version, 1);
+  assert.equal(seed.prepare('PRAGMA user_version').get().user_version, 2);
 });
 
 test('Newer schema is rejected without changing existing records', async t => {
   const db = await setup(t);
   await db.saveReceipt(receipt);
   const connection = await db.getDatabase();
-  await connection.execAsync('PRAGMA user_version = 2');
+  await connection.execAsync('PRAGMA user_version = 3');
   await connection.closeAsync();
   await assert.rejects((await loadModules()).getDatabase(), /DATABASE_INIT_FAILED/);
   const check = new DatabaseSync(db.path);
   db.connections.push(check);
-  assert.equal(check.prepare('PRAGMA user_version').get().user_version, 2);
+  assert.equal(check.prepare('PRAGMA user_version').get().user_version, 3);
   assert.equal(check.prepare('SELECT id FROM receipts').get().id, receipt.id);
 });
 
@@ -394,4 +394,151 @@ test('Details distinguish invalid ID from unknown receipt', async t => {
   const db = await setup(t);
   await assert.rejects(db.getReceiptById('  '), /INVALID_ID/);
   assert.equal(await db.getReceiptById('missing'), null);
+});
+
+const { filterReceipts } = await import(new URL('utils/filterReceipts.ts', features));
+
+test('History search ignores case and repeated whitespace, preserving newest-first order', async t => {
+  const db = await setup(t);
+  for (const [id, name] of [['1', 'Łódź  Centrum'], ['2', 'Dinner'], ['3', 'ŁÓDŹ Centrum II']]) {
+    await db.saveReceipt({ ...receipt, id, name });
+  }
+  const rows = await db.getReceipts();
+  assert.deepEqual(filterReceipts(rows, '  łódź   CEN ').map(row => row.id), ['3', '1']);
+  assert.deepEqual(filterReceipts(rows, '   '), rows);
+  assert.deepEqual(filterReceipts(rows, 'missing'), []);
+});
+
+test('History searches the displayed fallback name and handles empty data', () => {
+  const rows = [{ ...receipt, name: '' }, { ...receipt, name: '  ' }];
+  assert.deepEqual(filterReceipts(rows, ' untitled  RECEIPT '), rows);
+  assert.deepEqual(filterReceipts([], ''), []);
+});
+
+test('After deletion history loses only the selected ID and Home gets the next receipt', async t => {
+  const db = await setup(t);
+  for (let day = 1; day <= 7; day++) {
+    await db.saveReceipt({ ...receipt, id: String(day), createdAt: `2026-01-0${day}T12:00:00.000Z` });
+  }
+  const before = await db.getReceipts();
+  assert.equal(filterReceipts(before, '').length, 7);
+  assert.equal(await db.deleteReceipt('6'), true);
+  assert.equal(await db.deleteReceipt('6'), false);
+  const after = await db.getReceipts();
+  assert.deepEqual(after, before.filter(row => row.id !== '6'));
+  assert.deepEqual(after.slice(0, 5).map(row => row.id), ['7', '5', '4', '3', '2']);
+});
+
+test('Migration from v1 preserves old JSON and reads missing updatedAt as null', async t => {
+  const db = await setup(t);
+  const seed = new DatabaseSync(db.path);
+  db.connections.push(seed);
+  seed.exec(`
+    CREATE TABLE receipts (
+      id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL, created_at TEXT NOT NULL,
+      currency_code TEXT NOT NULL, total_minor INTEGER NOT NULL CHECK (total_minor >= 0),
+      data_json TEXT NOT NULL
+    );
+    CREATE INDEX receipts_created_at_idx ON receipts (created_at DESC, id DESC);
+    PRAGMA user_version = 1;
+  `);
+  const legacy = JSON.stringify({ ...receipt, updatedAt: undefined });
+  seed.prepare('INSERT INTO receipts VALUES (?, ?, ?, ?, ?, ?)').run(
+    receipt.id, receipt.name, receipt.createdAt, receipt.currencyCode, 4599, legacy,
+  );
+  seed.close();
+  assert.deepEqual(await db.getReceiptById(receipt.id), receipt);
+  const connection = await db.getDatabase();
+  assert.equal((await connection.getFirstAsync('PRAGMA user_version')).user_version, 2);
+  const row = await connection.getFirstAsync('SELECT updated_at, data_json FROM receipts');
+  assert.equal(row.updated_at, null);
+  assert.equal(row.data_json, legacy);
+  const edited = await db.updateReceipt(receipt.id, { ...draft, name: 'Updated legacy receipt' });
+  assert.ok(edited.updatedAt);
+  assert.deepEqual(await db.getReceiptById(receipt.id), edited);
+});
+
+test('Fresh receipts have no edit timestamp and invalid or inconsistent timestamps are rejected', async t => {
+  const db = await setup(t);
+  const fresh = await db.createReceiptFromDraft(draft);
+  assert.equal(fresh.updatedAt, null);
+  await db.saveReceipt(fresh);
+  const connection = await db.getDatabase();
+  const row = await connection.getFirstAsync('SELECT updated_at, data_json FROM receipts');
+  assert.equal(row.updated_at, null);
+  assert.equal(JSON.parse(row.data_json).updatedAt, null);
+  assert.throws(() => parseReceipt(JSON.stringify({ ...fresh, updatedAt: 'yesterday' })));
+  await connection.runAsync('UPDATE receipts SET updated_at = ?', fresh.createdAt);
+  await assert.rejects(db.getReceiptById(fresh.id), /CORRUPTED_RECEIPT/);
+});
+
+test('Update preserves identity, recomputes totals and leaves history in creation order', async t => {
+  const db = await setup(t);
+  await db.saveReceipt(receipt);
+  await db.saveReceipt({ ...receipt, id: 'two', createdAt: '2026-02-01T00:00:00.000Z' });
+  const changes = {
+    name: 'Dinner', currencyCode: 'EUR',
+    participants: [...draft.participants, { id: 'd', name: 'Dana' }],
+    items: [item, { ...item, id: 'j', totalPriceMinor: 101 }],
+    assignments: [assignment, { itemId: 'j', participantIds: ['d'] }],
+  };
+  const before = new Date().toISOString();
+  const updated = await db.updateReceipt(receipt.id, { ...changes, id: 'two', createdAt: 'ignored' });
+  assert.ok(updated.updatedAt >= before && updated.updatedAt <= new Date().toISOString());
+  assert.deepEqual(updated, { ...receipt, ...changes, updatedAt: updated.updatedAt });
+  assert.deepEqual(await db.getReceiptById(receipt.id), updated);
+  const rows = await db.getReceipts();
+  assert.deepEqual(rows.map(row => row.id), ['two', 'one']);
+  assert.deepEqual({ ...rows[1] }, {
+    id: 'one', name: 'Dinner', createdAt: receipt.createdAt, currencyCode: 'EUR', totalMinor: 4700,
+  });
+});
+
+test('Only actual edits change the timestamp, even when assignment IDs are reordered', async t => {
+  const db = await setup(t);
+  await db.saveReceipt(receipt);
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-03-01T12:00:00Z') });
+  assert.deepEqual(await db.updateReceipt(receipt.id, draft), receipt);
+  const first = await db.updateReceipt(receipt.id, { ...draft, name: 'First' });
+  t.mock.timers.tick(1000);
+  const second = await db.updateReceipt(receipt.id, {
+    ...draft, name: 'First', participants: [...draft.participants].reverse(),
+  });
+  assert.notEqual(first.updatedAt, second.updatedAt);
+  t.mock.timers.tick(1000);
+  const connection = await db.getDatabase();
+  await connection.execAsync(`
+    CREATE TRIGGER reject_update BEFORE UPDATE ON receipts
+    BEGIN SELECT RAISE(ABORT, 'unexpected write'); END;
+  `);
+  assert.deepEqual(await db.updateReceipt(receipt.id, second), second);
+  assert.deepEqual(await db.updateReceipt(receipt.id, {
+    ...second, assignments: [{ ...assignment, participantIds: ['a', 'b', 'c'] }],
+  }), second);
+  assert.deepEqual(await db.getReceiptById(receipt.id), second);
+});
+
+test('Invalid edits and missing targets cannot change or insert rows', async t => {
+  const db = await setup(t);
+  await db.saveReceipt(receipt);
+  await assert.rejects(db.updateReceipt(' ', draft), /INVALID_ID/);
+  await assert.rejects(db.updateReceipt('absent', draft), /RECEIPT_NOT_FOUND/);
+  for (const [, patch] of invalidSplits) {
+    await assert.rejects(db.updateReceipt(receipt.id, { ...draft, ...patch }), /INVALID_RECEIPT/);
+  }
+  assert.equal((await db.getReceipts()).length, 1);
+  assert.deepEqual(await db.getReceiptById(receipt.id), receipt);
+});
+
+test('A SQLite error after UPDATE rolls back all columns', async t => {
+  const db = await setup(t);
+  await db.saveReceipt(receipt);
+  const connection = await db.getDatabase();
+  const before = await connection.getFirstAsync('SELECT * FROM receipts');
+  await connection.execAsync(`
+    CREATE TRIGGER fail_update AFTER UPDATE ON receipts
+    BEGIN SELECT RAISE(FAIL, 'simulated failure'); END;
+  `);
+  await assert.rejects(db.updateReceipt(receipt.id, { ...draft, name: 'Failed' }), /UPDATE_FAILED/);
+  assert.deepEqual(await connection.getFirstAsync('SELECT * FROM receipts'), before);
 });

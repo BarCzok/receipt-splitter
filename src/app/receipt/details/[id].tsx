@@ -1,14 +1,15 @@
-import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { router, useFocusEffect, useLocalSearchParams, usePreventRemove } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { BackHandler, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Button } from '@/components/ui/Button';
 import { theme } from '@/constants/theme';
 import { ParticipantSummaryCard } from '@/features/receipts/components/ParticipantSummaryCard';
+import { ReceiptActionsMenu } from '@/features/receipts/components/ReceiptActionsMenu';
 import { ReceiptItemDetailsCard } from '@/features/receipts/components/ReceiptItemDetailsCard';
-import { getReceiptById } from '@/features/receipts/repositories/receiptRepository';
+import { deleteReceipt, getReceiptById } from '@/features/receipts/repositories/receiptRepository';
 import { calculateReceiptSplit, type ReceiptSplit } from '@/features/receipts/utils/calculateReceiptSplit';
 import { isValidId } from '@/features/receipts/utils/receiptValidation';
 import type { Participant, Receipt } from '@/types/receipt';
@@ -61,9 +62,35 @@ function ReceiptDetails({ id }: { id: string }) {
   const [tab, setTab] = useState<'Split' | 'Items'>('Split');
   const [retry, setRetry] = useState(0);
 
+  const [deletion, setDeletion] = useState<'idle' | 'pending' | 'done' | 'failed'>('idle');
+  const deleteLocked = useRef(false);
+  const busy = deletion === 'pending' || deletion === 'done';
+
+  usePreventRemove(deletion === 'pending', () => {});
+
+  useEffect(() => {
+    if (deletion === 'done') goBack();
+  }, [deletion]);
+
+  async function handleDelete() {
+    if (deleteLocked.current || typeof details === 'string') return;
+    deleteLocked.current = true;
+    setDeletion('pending');
+    try {
+      // A missing row is already in the requested final state.
+      await deleteReceipt(id);
+      setDeletion('done');
+    } catch {
+      deleteLocked.current = false;
+      setDeletion('failed');
+    }
+  }
+
   useFocusEffect(useCallback(() => {
+    if (deleteLocked.current) return;
+
     let active = true;
-    const back = BackHandler.addEventListener('hardwareBackPress', goBack);
+    const back = BackHandler.addEventListener('hardwareBackPress', () => deleteLocked.current || goBack());
     setDetails('loading');
     loadDetails(id).then(value => {
       if (active) setDetails(value);
@@ -79,8 +106,18 @@ function ReceiptDetails({ id }: { id: string }) {
       <StatusBar style="dark" />
       <ScrollView contentContainerStyle={styles.content} contentInsetAdjustmentBehavior="never">
         <View style={styles.backAction}>
-          <Button title="Back" variant="secondary" onPress={goBack} />
+          <Button title="Back" variant="secondary" disabled={busy} onPress={goBack} />
+          {busy ? (
+            <Text accessibilityLiveRegion="polite" style={styles.description}>Deleting…</Text>
+          ) : typeof details !== 'string' && (
+            <ReceiptActionsMenu onDelete={handleDelete} />
+          )}
         </View>
+        {deletion === 'failed' && (
+          <Text accessibilityRole="alert" style={styles.description}>
+            Couldn't delete this receipt. Open the actions menu to try again.
+          </Text>
+        )}
         {typeof details === 'string' ? (
           <View style={styles.section}>
             <Text accessibilityLiveRegion="polite" style={styles.description}>{messages[details]}</Text>
@@ -161,7 +198,9 @@ const styles = StyleSheet.create({
     gap: theme.spacing.xl,
   },
   backAction: {
-    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
   },
   textGroup: {
     gap: theme.spacing.xs,
