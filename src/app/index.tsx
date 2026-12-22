@@ -1,15 +1,17 @@
 import { router } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Button } from '@/components/ui/Button';
 import { theme } from '@/constants/theme';
 import { RecentReceiptCard } from '@/features/receipts/components/RecentReceiptCard';
+import { useResumeReceiptScan } from '@/features/receipts/hooks/useReceiptPhoto';
 import { useReceipts } from '@/features/receipts/hooks/useReceipts';
 import { useReceiptDraftStore } from '@/store/receiptDraftStore';
 
 export default function HomeScreen() {
+  useResumeReceiptScan();
   const startDraft = useReceiptDraftStore((state) => state.startDraft);
   const { receipts: recent, retry } = useReceipts(5);
 
@@ -54,7 +56,7 @@ export default function HomeScreen() {
 
           <Button
             title="Scan receipt"
-            onPress={() => Alert.alert('Scan receipt', 'Receipt scanning is coming soon.')}
+            onPress={() => router.navigate('/receipt/scan')}
           />
 
           <Pressable
