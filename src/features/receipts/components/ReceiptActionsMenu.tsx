@@ -1,19 +1,39 @@
 import { SymbolView } from 'expo-symbols';
 import { useRef, useState } from 'react';
-import { Alert, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Alert, Modal, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 
 import { theme } from '@/constants/theme';
 
 const destructiveColor = '#A52626';
 
-export function ReceiptActionsMenu({ onEdit, onDelete }: { onEdit: () => void; onDelete: () => void }) {
+type ReceiptActionsMenuProps = {
+  onShare: () => void;
+  onEdit: () => void;
+  onDelete: () => void;
+};
+
+export function ReceiptActionsMenu({ onShare, onEdit, onDelete }: ReceiptActionsMenuProps) {
+  const shareAfterDismiss = useRef(false);
   const [open, setOpen] = useState(false);
   const confirming = useRef(false);
 
   function close() {
     confirming.current = false;
     setOpen(false);
+  }
+
+  function requestShare() {
+    // On iOS wait until the modal releases its native view controller.
+    shareAfterDismiss.current = Platform.OS === 'ios';
+    close();
+    if (!shareAfterDismiss.current) onShare();
+  }
+
+  function handleDismiss() {
+    if (!shareAfterDismiss.current) return;
+    shareAfterDismiss.current = false;
+    onShare();
   }
 
   function confirmDelete() {
@@ -47,7 +67,7 @@ export function ReceiptActionsMenu({ onEdit, onDelete }: { onEdit: () => void; o
       >
         <SymbolView name={{ ios: 'ellipsis', android: 'more_horiz' }} tintColor={theme.colors.primary} />
       </Pressable>
-      <Modal visible={open} transparent onRequestClose={close}>
+      <Modal visible={open} transparent onRequestClose={close} onDismiss={handleDismiss}>
         <SafeAreaProvider>
           <SafeAreaView style={styles.overlay}>
             <Pressable
@@ -58,6 +78,10 @@ export function ReceiptActionsMenu({ onEdit, onDelete }: { onEdit: () => void; o
             />
             <View style={styles.position} pointerEvents="box-none">
               <View style={styles.menu}>
+                <Pressable accessibilityRole="button" onPress={requestShare} style={styles.action}>
+                  <SymbolView name={{ ios: 'square.and.arrow.up', android: 'share' }} size={20} tintColor={theme.colors.primary} />
+                  <Text style={[styles.label, styles.primary]}>Share receipt</Text>
+                </Pressable>
                 <Pressable
                   accessibilityRole="button"
                   onPress={() => {
@@ -67,7 +91,7 @@ export function ReceiptActionsMenu({ onEdit, onDelete }: { onEdit: () => void; o
                   style={styles.action}
                 >
                   <SymbolView name={{ ios: 'pencil', android: 'edit' }} size={20} tintColor={theme.colors.primary} />
-                  <Text style={[styles.label, styles.edit]}>Edit receipt</Text>
+                  <Text style={[styles.label, styles.primary]}>Edit receipt</Text>
                 </Pressable>
                 <Pressable accessibilityRole="button" onPress={confirmDelete} style={styles.action}>
                   <SymbolView name={{ ios: 'trash', android: 'delete' }} size={20} tintColor={destructiveColor} />
@@ -94,7 +118,7 @@ const styles = StyleSheet.create({
     paddingTop: theme.spacing.lg + 48,
   },
   menu: { borderRadius: theme.radii.lg, backgroundColor: theme.colors.surface },
-  edit: { color: theme.colors.primary },
+  primary: { color: theme.colors.primary },
   action: {
     flexDirection: 'row',
     alignItems: 'center',

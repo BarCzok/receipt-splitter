@@ -14,6 +14,7 @@ import {
   calculateReceiptSplit,
   type ReceiptSplitResult,
 } from '@/features/receipts/utils/calculateReceiptSplit';
+import { shareReceipt } from '@/features/receipts/utils/shareReceipt';
 import { useReceiptDraftStore } from '@/store/receiptDraftStore';
 import { formatPriceMinor } from '@/utils/receiptInput';
 
@@ -170,6 +171,12 @@ export default function ReceiptSummaryScreen() {
 
             <View style={styles.footer}>
               <Button title={editing ? 'Save changes' : 'Save receipt'} onPress={() => setFormOpen(true)} disabled={saving} />
+              <Button
+                title="Share receipt"
+                variant="secondary"
+                onPress={() => shareReceipt(lastName, result.split)}
+                disabled={saving}
+              />
               <Pressable
                 accessibilityRole="button"
                 onPress={confirmClose}

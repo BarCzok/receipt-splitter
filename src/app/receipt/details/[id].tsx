@@ -12,6 +12,7 @@ import { ReceiptItemDetailsCard } from '@/features/receipts/components/ReceiptIt
 import { deleteReceipt, getReceiptById } from '@/features/receipts/repositories/receiptRepository';
 import { calculateReceiptSplit, type ReceiptSplit } from '@/features/receipts/utils/calculateReceiptSplit';
 import { isValidId } from '@/features/receipts/utils/receiptValidation';
+import { shareReceipt } from '@/features/receipts/utils/shareReceipt';
 import { useReceiptDraftStore } from '@/store/receiptDraftStore';
 import type { Participant, Receipt } from '@/types/receipt';
 import { formatPriceMinor } from '@/utils/receiptInput';
@@ -143,7 +144,11 @@ function ReceiptDetails({ id }: { id: string }) {
           {busy ? (
             <Text accessibilityLiveRegion="polite" style={styles.description}>{openingEdit ? 'Loading…' : 'Deleting…'}</Text>
           ) : typeof details !== 'string' && (
-            <ReceiptActionsMenu onEdit={handleEdit} onDelete={handleDelete} />
+            <ReceiptActionsMenu
+              onShare={() => shareReceipt(details.receipt.name, details.split)}
+              onEdit={handleEdit}
+              onDelete={handleDelete}
+            />
           )}
         </View>
         {editError ? <Text accessibilityRole="alert" style={styles.description}>{editError}</Text> : null}

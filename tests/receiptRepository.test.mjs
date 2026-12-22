@@ -677,3 +677,71 @@ test('A pending name edit survives step changes and is cleared by discard', t =>
   actions.resetDraft();
   assert.equal(store.getState().draft, null);
 });
+
+const { formatReceiptShareText } = await import(new URL('utils/formatReceiptShareText.ts', features));
+
+const sharedSplit = calculateReceiptSplit({
+  ...draft,
+  participants: [draft.participants[2], draft.participants[0], draft.participants[1]],
+  items: [
+    { ...item, name: 'Tea', totalPriceMinor: 101 },
+    { ...item, id: 'j', name: 'Apple', totalPriceMinor: 50 },
+  ],
+  assignments: [
+    { itemId: 'j', participantIds: ['c'] },
+    { itemId: 'i', participantIds: ['a', 'c'] },
+  ],
+}).split;
+
+test('Default share message preserves split order, individual shares and unassigned people', () => {
+  const snapshot = structuredClone(sharedSplit);
+  assert.equal(formatReceiptShareText(' Lunch ', sharedSplit), `Lunch
+Total: 1,51 PLN
+
+C — 1,01 PLN
+• Tea — 0,51 PLN
+• Apple — 0,50 PLN
+
+A — 0,50 PLN
+• Tea — 0,50 PLN
+
+B — 0,00 PLN
+
+Split with splitIt`);
+  assert.deepEqual(sharedSplit, snapshot);
+});
+
+test('Short share format includes everyone and uses the unnamed draft fallback', () => {
+  assert.equal(formatReceiptShareText('  ', sharedSplit, false), `Untitled receipt
+Total: 1,51 PLN
+
+C — 1,01 PLN
+A — 0,50 PLN
+B — 0,00 PLN
+
+Split with splitIt`);
+});
+
+test('Share uses the currency precision for total, participant and item amounts', () => {
+  for (const [currencyCode, total, person, share] of [
+    ['EUR', '1,51', '1,01', '0,51'],
+    ['JPY', '151', '101', '51'],
+    ['KWD', '0,151', '0,101', '0,051'],
+  ]) {
+    const message = formatReceiptShareText('Lunch', { ...sharedSplit, currencyCode });
+    assert.ok(message.includes(`Total: ${total} ${currencyCode}`));
+    assert.ok(message.includes(`C — ${person} ${currencyCode}`));
+    assert.ok(message.includes(`• Tea — ${share} ${currencyCode}`));
+  }
+});
+
+test('Share keeps long receipt, participant and product names intact', () => {
+  const suffix = 'żółć'.repeat(60);
+  const { split } = calculateReceiptSplit({
+    ...draft,
+    items: [{ ...item, name: 'Pizza ' + suffix }],
+    participants: [{ id: 'a', name: 'Anna ' + suffix }, ...draft.participants.slice(1)],
+  });
+  const message = formatReceiptShareText('Dinner ' + suffix, split);
+  for (const prefix of ['Dinner ', 'Anna ', 'Pizza ']) assert.ok(message.includes(prefix + suffix));
+});
