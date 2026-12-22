@@ -14,7 +14,7 @@ import {
   calculateReceiptSplit,
   type ReceiptSplitResult,
 } from '@/features/receipts/utils/calculateReceiptSplit';
-import { shareReceipt } from '@/features/receipts/utils/shareReceipt';
+import { ShareReceiptForm } from '@/features/receipts/components/ShareReceiptForm';
 import { useReceiptDraftStore } from '@/store/receiptDraftStore';
 import { formatPriceMinor } from '@/utils/receiptInput';
 
@@ -27,11 +27,14 @@ export default function ReceiptSummaryScreen() {
   const resetDraft = useReceiptDraftStore((state) => state.resetDraft);
   const navigation = useNavigation();
   const [session] = useState(() => createSaveReceiptSession(receiptRepository));
+  const [shareOpen, setShareOpen] = useState(false);
+  const closeShare = useCallback(() => setShareOpen(false), []);
   const [formOpen, setFormOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
   // Keep the destination available after resetDraft clears the edit session.
   const [editingId] = useState(() => useReceiptDraftStore.getState().editingReceipt?.id);
+  const createdAt = useReceiptDraftStore(state => state.editingReceipt?.createdAt);
   const editing = editingId !== undefined;
   const [lastName, setLastName] = useState(activeDraft?.name ?? '');
   const [closingDraft, setClosingDraft] = useState<typeof activeDraft>(null);
@@ -174,7 +177,7 @@ export default function ReceiptSummaryScreen() {
               <Button
                 title="Share receipt"
                 variant="secondary"
-                onPress={() => shareReceipt(lastName, result.split)}
+                onPress={() => setShareOpen(true)}
                 disabled={saving}
               />
               <Pressable
@@ -194,6 +197,15 @@ export default function ReceiptSummaryScreen() {
           </View>
         )}
       </ScrollView>
+      {shareOpen && result.ok && (
+        <ShareReceiptForm
+          name={lastName}
+          createdAt={createdAt}
+          itemCount={draft.items.length}
+          split={result.split}
+          onClose={closeShare}
+        />
+      )}
       {formOpen && result.ok && (
         <SaveReceiptForm
           editing={editing}

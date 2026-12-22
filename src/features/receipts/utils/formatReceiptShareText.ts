@@ -1,22 +1,18 @@
-import { formatPriceMinor } from '@/utils/receiptInput';
-
 import type { ReceiptSplit } from './calculateReceiptSplit';
+import { receiptShareData } from './receiptShareData';
 
-export function formatReceiptShareText(name: string, split: ReceiptSplit, includeItems = true): string {
-  const amount = (minor: number) => formatPriceMinor(minor, split.currencyCode);
-  const lines = [name.trim() || 'Untitled receipt', `Total: ${amount(split.totalMinor)}`, ''];
+export function formatReceiptShareText(name: string, split: ReceiptSplit): string {
+  const receipt = receiptShareData(name, split);
+  const lines = [receipt.name, `Total: ${receipt.total}`, ''];
 
-  for (const participant of split.participants) {
-    lines.push(`${participant.participantName} — ${amount(participant.totalMinor)}`);
-    if (includeItems) {
-      for (const item of participant.items) {
-        lines.push(`• ${item.itemName} — ${amount(item.shareMinor)}`);
-      }
-      lines.push('');
+  for (const person of receipt.participants) {
+    lines.push(`${person.name} — ${person.total}`);
+    for (const item of person.items) {
+      lines.push(`• ${item.name} — ${item.amount}`);
     }
+    lines.push('');
   }
 
-  if (!includeItems) lines.push('');
   lines.push('Split with splitIt');
   return lines.join('\n');
 }

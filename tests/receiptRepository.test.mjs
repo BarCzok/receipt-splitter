@@ -711,15 +711,11 @@ Split with splitIt`);
   assert.deepEqual(sharedSplit, snapshot);
 });
 
-test('Short share format includes everyone and uses the unnamed draft fallback', () => {
-  assert.equal(formatReceiptShareText('  ', sharedSplit, false), `Untitled receipt
-Total: 1,51 PLN
-
-C — 1,01 PLN
-A — 0,50 PLN
-B — 0,00 PLN
-
-Split with splitIt`);
+test('Unnamed drafts still include every item share', () => {
+  const message = formatReceiptShareText('  ', sharedSplit);
+  assert.ok(message.startsWith('Untitled receipt\n'));
+  assert.equal(message, formatReceiptShareText('Untitled receipt', sharedSplit));
+  assert.equal(message.match(/• /g).length, 3);
 });
 
 test('Share uses the currency precision for total, participant and item amounts', () => {
@@ -744,4 +740,45 @@ test('Share keeps long receipt, participant and product names intact', () => {
   });
   const message = formatReceiptShareText('Dinner ' + suffix, split);
   for (const prefix of ['Dinner ', 'Anna ', 'Pizza ']) assert.ok(message.includes(prefix + suffix));
+});
+
+const { receiptShareData, fitsBitmap, canRenderReceipt } = await import(new URL('utils/receiptShareData.ts', features));
+
+test('Image and text contain every participant and individual product share in engine order', () => {
+  const data = receiptShareData('   ', sharedSplit);
+  assert.equal(data.name, 'Untitled receipt');
+  assert.equal(data.total, '1,51 PLN');
+  assert.deepEqual(data.participants, [
+    { id: 'c', name: 'C', total: '1,01 PLN', items: [
+      { id: 'i', name: 'Tea', amount: '0,51 PLN' },
+      { id: 'j', name: 'Apple', amount: '0,50 PLN' },
+    ] },
+    { id: 'a', name: 'A', total: '0,50 PLN', items: [{ id: 'i', name: 'Tea', amount: '0,50 PLN' }] },
+    { id: 'b', name: 'B', total: '0,00 PLN', items: [] },
+  ]);
+  const text = formatReceiptShareText('   ', sharedSplit);
+  for (const person of data.participants) {
+    assert.ok(text.includes(`${person.name} — ${person.total}`));
+    for (const item of person.items) assert.ok(text.includes(`• ${item.name} — ${item.amount}`));
+  }
+});
+
+test('Bitmap limits use physical pixels and reject empty, tall and memory-heavy images', () => {
+  assert.equal(fitsBitmap(400, 1500, 3), true);
+  assert.equal(fitsBitmap(400, 0, 3), false);
+  assert.equal(fitsBitmap(400, 2000, 2), true);
+  assert.equal(fitsBitmap(400, 2000, 3), false);
+  assert.equal(fitsBitmap(400, 4097, 2), false);
+});
+
+test('Large receipts keep the full text available when the image would be unsafe', () => {
+  assert.equal(canRenderReceipt('Lunch', sharedSplit), true);
+  const items = Array.from({ length: 350 }, (_, i) => ({ ...item, id: String(i), name: 'Tea ' + i }));
+  const { split } = calculateReceiptSplit({
+    ...draft, items, assignments: items.map(row => ({ itemId: row.id, participantIds: ['a'] })),
+  });
+  assert.equal(canRenderReceipt('Lunch', split), false);
+  const message = formatReceiptShareText('Lunch', split);
+  assert.equal(message.match(/• Tea /g).length, items.length);
+  assert.ok(message.includes('• Tea 349 — 45,99 PLN'));
 });

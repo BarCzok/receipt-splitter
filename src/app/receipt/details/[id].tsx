@@ -12,7 +12,7 @@ import { ReceiptItemDetailsCard } from '@/features/receipts/components/ReceiptIt
 import { deleteReceipt, getReceiptById } from '@/features/receipts/repositories/receiptRepository';
 import { calculateReceiptSplit, type ReceiptSplit } from '@/features/receipts/utils/calculateReceiptSplit';
 import { isValidId } from '@/features/receipts/utils/receiptValidation';
-import { shareReceipt } from '@/features/receipts/utils/shareReceipt';
+import { ShareReceiptForm } from '@/features/receipts/components/ShareReceiptForm';
 import { useReceiptDraftStore } from '@/store/receiptDraftStore';
 import type { Participant, Receipt } from '@/types/receipt';
 import { formatPriceMinor } from '@/utils/receiptInput';
@@ -61,6 +61,8 @@ export default function ReceiptDetailsScreen() {
 
 function ReceiptDetails({ id }: { id: string }) {
   const [details, setDetails] = useState<Details | keyof typeof messages>('loading');
+  const [shareOpen, setShareOpen] = useState(false);
+  const closeShare = useCallback(() => setShareOpen(false), []);
   const [tab, setTab] = useState<'Split' | 'Items'>('Split');
   const [retry, setRetry] = useState(0);
 
@@ -145,7 +147,7 @@ function ReceiptDetails({ id }: { id: string }) {
             <Text accessibilityLiveRegion="polite" style={styles.description}>{openingEdit ? 'Loading…' : 'Deleting…'}</Text>
           ) : typeof details !== 'string' && (
             <ReceiptActionsMenu
-              onShare={() => shareReceipt(details.receipt.name, details.split)}
+              onShare={() => setShareOpen(true)}
               onEdit={handleEdit}
               onDelete={handleDelete}
             />
@@ -224,6 +226,15 @@ function ReceiptDetails({ id }: { id: string }) {
           </>
         )}
       </ScrollView>
+      {shareOpen && typeof details !== 'string' && (
+        <ShareReceiptForm
+          name={details.receipt.name}
+          createdAt={details.receipt.createdAt}
+          itemCount={details.receipt.items.length}
+          split={details.split}
+          onClose={closeShare}
+        />
+      )}
     </SafeAreaView>
   );
 }
