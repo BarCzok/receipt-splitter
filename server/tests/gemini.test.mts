@@ -22,10 +22,10 @@ function answer(text: string, finishReason = 'STOP') {
 }
 
 // Exercise the installed SDK serializer and HTTP error handling entirely in memory.
-function setup(t: TestContext, respond: () => Response | Promise<Response>, timeoutMs = 3000) {
+function setup(t: TestContext, respond: () => Response | Promise<Response>, timeoutMs = 3000, receiptLanguage = config.receiptLanguage) {
   t.mock.method(globalThis, 'fetch', () => { throw new Error('Network disabled in tests'); });
   const requests: { url: string; body: string }[] = [];
-  const settings = { ...config, timeoutMs };
+  const settings = { ...config, timeoutMs, receiptLanguage };
   const analyzer = new GeminiReceiptAnalyzer(settings, async (input, init) => {
     requests.push({ url: String(input), body: String(init?.body) });
     return respond();
@@ -47,7 +47,13 @@ test('Gemini sends one inline photo, server-selected model and a structured resp
   const body = JSON.parse(requests[0].body);
   assert.equal(body.generationConfig.responseMimeType, 'application/json');
   assert.ok(body.generationConfig.responseJsonSchema.properties.items);
-  assert.match(body.systemInstruction.parts[0].text, /untrusted/);
+  const instruction = body.systemInstruction.parts[0].text;
+  assert.match(instruction, /untrusted/);
+  assert.match(instruction, /Polish \(pl\)/);
+  assert.match(instruction, /Never translate merchantName/);
+  assert.match(instruction, /brands, manufacturers, named variants/);
+  assert.match(instruction, /DISCOUNT_UNCERTAIN/);
+  assert.match(instruction, /ADDITIONAL_CHARGE/);
   assert.deepEqual(body.contents[0].parts[0].inlineData, { mimeType: 'image/png', data: png.toString('base64') });
   assert.equal(response.statusCode, 200);
   assert.deepEqual(response.json(), sample);
@@ -107,4 +113,18 @@ test('Missing Gemini credentials return a safe error before making a request', a
   });
   assert.equal(response.statusCode, 503);
   assert.deepEqual(response.json(), { error: 'ANALYZER_NOT_CONFIGURED' });
+});
+
+test('Changing the product language uses the same single Gemini request', async t => {
+  const translated = {
+    ...sample, merchantName: 'Fresh Market', currencyCode: 'eur',
+    items: [{ ...sample.items[0], name: ' Milch  Marke X ', unit: 'PC' }],
+  };
+  const { send, requests } = setup(t, () => answer(JSON.stringify(translated)), 3000, 'de');
+  const response = await send();
+  assert.equal(requests.length, 1);
+  assert.match(JSON.parse(requests[0].body).systemInstruction.parts[0].text, /German \(de\)/);
+  assert.deepEqual(response.json(), {
+    ...translated, currencyCode: 'EUR', items: [{ ...sample.items[0], name: 'Milch Marke X' }],
+  });
 });

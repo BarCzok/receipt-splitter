@@ -14,8 +14,14 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env) {
   const model = env.AI_MODEL?.trim() || '';
   if (provider !== 'disabled' && !model) throw new Error('AI_MODEL is required for this provider');
 
+  const receiptLanguage = env.RECEIPT_LANGUAGE?.trim().toLowerCase() || 'pl';
+  const languages = new Intl.DisplayNames(['en'], { type: 'language', fallback: 'none' });
+  if (!/^[a-z]{2}$/.test(receiptLanguage) || !languages.of(receiptLanguage)) {
+    throw new Error('RECEIPT_LANGUAGE must be a recognized two-letter language code');
+  }
+
   return {
-    provider, model,
+    provider, model, receiptLanguage,
     geminiApiKey: provider === 'gemini' ? env.GEMINI_API_KEY?.trim() : undefined,
     port: positiveInt('PORT', 3000, 65535),
     maxBytes: positiveInt('MAX_IMAGE_SIZE_MB', 10, 10) * 1024 * 1024,

@@ -1,3 +1,4 @@
+import { addReviewWarnings, normalizeCurrency, normalizeName, normalizeUnit } from './normalizeReceiptAnalysis.mts';
 import { units, type AnalyzedReceiptItem, type AnalysisWarning, type ReceiptAnalysis } from '../types/receiptAnalysis.mts';
 
 function record(value: unknown): value is Record<string, unknown> {
@@ -34,10 +35,23 @@ function warning(value: unknown, count: number): value is AnalysisWarning {
 
 export function validateReceiptAnalysis(value: unknown): ReceiptAnalysis {
   if (!record(value)) throw new Error('Invalid analysis');
-  const { merchantName, currencyCode, totalMinor, items, warnings } = value;
+  const { totalMinor, warnings } = value;
+  const merchantName = normalizeName(value.merchantName);
+  const currencyCode = normalizeCurrency(value.currencyCode);
+  if (!Array.isArray(value.items)) throw new Error('Invalid items');
+  const items = value.items.map(row => {
+    if (!record(row) || !Object.keys(row).length) throw new Error('Invalid item');
+    return {
+      ...row,
+      name: normalizeName(row.name ?? null),
+      quantity: row.quantity ?? null,
+      unit: normalizeUnit(row.unit ?? null),
+      totalPriceMinor: row.totalPriceMinor ?? null,
+    };
+  });
   if (!(merchantName === null || text(merchantName))
-    || !(currencyCode === null || (text(currencyCode) && /^[A-Z]{3}$/.test(currencyCode)))
-    || !amount(totalMinor) || !Array.isArray(items) || !items.every(item)
+    || !(currencyCode === null || text(currencyCode))
+    || !amount(totalMinor) || !items.every(item)
     || !Array.isArray(warnings) || !warnings.every(entry => warning(entry, items.length))) {
     throw new Error('Invalid analysis');
   }
@@ -53,5 +67,5 @@ export function validateReceiptAnalysis(value: unknown): ReceiptAnalysis {
   if (complete && totalMinor !== null && sum !== totalMinor && !checked.some(w => w.code === 'TOTAL_MISMATCH')) {
     checked.push({ code: 'TOTAL_MISMATCH', field: 'totalMinor', message: 'Item prices differ from the printed total.' });
   }
-  return { merchantName, currencyCode, totalMinor, items, warnings: checked };
+  return addReviewWarnings({ merchantName, currencyCode, totalMinor, items, warnings: checked });
 }

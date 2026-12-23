@@ -17,6 +17,7 @@ W `server/.env` ustaw poniższe wartości i zachowaj własny `GEMINI_API_KEY` wy
 ```dotenv
 AI_PROVIDER=gemini
 AI_MODEL=gemini-3.1-flash-lite
+RECEIPT_LANGUAGE=pl
 ```
 
 Po zmianach uruchom ponownie `npm start`. W drugim terminalu sprawdź dostępność lokalnego serwera. Ten test nie kontaktuje się z Google ani nie sprawdza poprawności klucza.
@@ -56,11 +57,20 @@ Opcjonalnie utwórz `server/.env` według `.env.example`. Wartości domyślne dz
 - `PORT` zmienia port. Adres nasłuchu jest stały.
 - `MAX_IMAGE_SIZE_MB` i `MAX_IMAGE_PIXELS` pozwalają obniżyć limity.
 - `ANALYSIS_TIMEOUT_MS` przyjmuje od 1 do 120000 ms. Limit dekodera jest zaokrąglany w górę do sekund.
+- `RECEIPT_LANGUAGE` określa język opisów produktów. Domyślne `pl` działa również bez wpisu w pliku. Zmiana np. na `de` wymaga tylko restartu serwera. Gemini tłumaczy w ramach jednego żądania, zachowując sprzedawcę, marki, producentów, warianty i nazwy własne. Komunikaty ostrzeżeń pozostają po angielsku.
 - `AI_PROVIDER` obsługuje `disabled` (domyślnie), `openai` i `gemini`. Dwie ostatnie opcje wymagają niepustej nazwy w `AI_MODEL`. Gemini wymaga zmiennej `GEMINI_API_KEY`. Model jest wybierany przez konfigurację serwera.
 
 Fabryka wybiera implementację `ReceiptAnalyzer` na podstawie konfiguracji serwera. Każdy adapter musi respektować `AbortSignal` i mapować odpowiedź na `ReceiptAnalysis` z `src/types/receiptAnalysis.mts`. Nieczytelne pola mają wartość `null`. Kwoty są liczbami całkowitymi w najmniejszej jednostce waluty. Pozycje w ostrzeżeniach numerujemy od zera. Wspólny walidator zachowuje odczytaną sumę i dodaje ostrzeżenie, gdy różni się ona od sumy znanych cen wszystkich pozycji.
 
 Klient nie wybiera modelu. Przed włączeniem takiej możliwości należy ograniczyć wybór do zatwierdzonych na serwerze par dostawca–model, określić limity kosztów oraz zasady przekazywania i retencji zdjęć, w tym usuwania metadanych.
+
+## Weryfikacja odczytu
+
+Backend porządkuje odstępy w nazwach, normalizuje rozpoznane jednostki bez przeliczania ilości oraz sprawdza kod waluty według listy obsługiwanej przez Node.js. Nieznana waluta daje `null` i `UNKNOWN_CURRENCY`. Przed użyciem kwot trzeba wtedy zweryfikować zarówno walutę, jak i skalę kwot.
+
+Niepełne pozycje zachowują kolejność i otrzymują ostrzeżenia z `itemIndex` oraz `field`. Przy brakującej cenie lub sumie backend nie wylicza różnicy. Jeśli wszystkie ceny i suma są znane, rozbieżność powoduje `TOTAL_MISMATCH`. Ujemne lub ułamkowe kwoty w jednostkach minor, nieobsługiwane jednostki i niepoprawne ilości nadal powodują odrzucenie odpowiedzi.
+
+Model uwzględnia jednoznaczny rabat tylko raz w cenie pozycji. Nieprzypisane rabaty (`DISCOUNT_UNCERTAIN`), oddzielne opłaty (`ADDITIONAL_CHARGE`) i zwroty (`RETURN`) są opisane w ostrzeżeniach. Backend nie przelicza korekt na podstawie tych opisów. Ich treść trzeba sprawdzić ze zdjęciem.
 
 ## Testy
 

@@ -11,10 +11,12 @@ import { receiptSchema } from './receiptSchema.mts';
 
 export class GeminiReceiptAnalyzer implements ReceiptAnalyzer {
   readonly model: string;
+  readonly #instruction: string;
   readonly #client: GoogleGenAI | undefined;
 
   constructor(config: Config, transport?: Fetch) {
     this.model = config.model;
+    this.#instruction = receiptPrompt(config.receiptLanguage);
     if (config.geminiApiKey) {
       this.#client = new GoogleGenAI({
         apiKey: config.geminiApiKey,
@@ -42,7 +44,7 @@ export class GeminiReceiptAnalyzer implements ReceiptAnalyzer {
         ],
         config: {
           abortSignal: signal,
-          systemInstruction: receiptPrompt,
+          systemInstruction: this.#instruction,
           responseMimeType: 'application/json',
           responseJsonSchema: receiptSchema,
           candidateCount: 1,
