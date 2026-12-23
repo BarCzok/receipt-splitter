@@ -6,7 +6,7 @@ import { AnalysisNotImplemented, type ReceiptAnalyzer } from './ReceiptAnalyzer.
 export function createReceiptAnalyzer(config: Config): ReceiptAnalyzer {
   switch (config.provider) {
     case 'openai': return new OpenAIReceiptAnalyzer(config.model);
-    case 'gemini': return new GeminiReceiptAnalyzer(config.model);
+    case 'gemini': return new GeminiReceiptAnalyzer(config);
     default: return { async analyze() { throw new AnalysisNotImplemented(); } };
   }
 }

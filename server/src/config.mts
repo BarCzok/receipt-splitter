@@ -16,6 +16,7 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env) {
 
   return {
     provider, model,
+    geminiApiKey: provider === 'gemini' ? env.GEMINI_API_KEY?.trim() : undefined,
     port: positiveInt('PORT', 3000, 65535),
     maxBytes: positiveInt('MAX_IMAGE_SIZE_MB', 10, 10) * 1024 * 1024,
     maxPixels: positiveInt('MAX_IMAGE_PIXELS', 25_000_000, 25_000_000),

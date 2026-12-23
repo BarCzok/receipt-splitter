@@ -1,5 +1,8 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { AnalysisNotImplemented, type ReceiptAnalyzer } from '../analyzers/ReceiptAnalyzer.mts';
+import {
+  AnalysisNotImplemented, AnalyzerConfigurationError, AnalyzerRateLimited, AnalyzerTimeout,
+  AnalyzerUnavailable, InvalidAnalyzerResponse, type ReceiptAnalyzer,
+} from '../analyzers/ReceiptAnalyzer.mts';
 import type { Config } from '../config.mts';
 import { ImageTooLarge, UnsupportedImage, validateImage } from '../validation/validateImage.mts';
 import { validateReceiptAnalysis } from '../validation/validateReceiptAnalysis.mts';
@@ -50,7 +53,11 @@ export function registerReceipts(app: FastifyInstance, config: Config, analyzer:
       const result = await Promise.race([analyzer.analyze(image, controller.signal), deadline]);
       return validateReceiptAnalysis(result);
     } catch (error) {
-      if (controller.signal.aborted) return reply.code(504).send({ error: 'ANALYSIS_TIMEOUT' });
+      if (controller.signal.aborted || error instanceof AnalyzerTimeout) return reply.code(504).send({ error: 'ANALYSIS_TIMEOUT' });
+      if (error instanceof AnalyzerRateLimited) return reply.code(429).send({ error: 'ANALYSIS_RATE_LIMITED' });
+      if (error instanceof AnalyzerConfigurationError) return reply.code(503).send({ error: 'ANALYZER_NOT_CONFIGURED' });
+      if (error instanceof AnalyzerUnavailable) return reply.code(503).send({ error: 'ANALYZER_UNAVAILABLE' });
+      if (error instanceof InvalidAnalyzerResponse) return reply.code(502).send({ error: 'INVALID_ANALYSIS' });
       if (error instanceof AnalysisNotImplemented) return reply.code(501).send({ error: 'ANALYSIS_NOT_IMPLEMENTED' });
       return reply.code(502).send({ error: 'ANALYSIS_FAILED' });
     } finally {

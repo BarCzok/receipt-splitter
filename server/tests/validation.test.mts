@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { createReceiptAnalyzer } from '../src/analyzers/createReceiptAnalyzer.mts';
 import { GeminiReceiptAnalyzer } from '../src/analyzers/GeminiReceiptAnalyzer.mts';
 import { OpenAIReceiptAnalyzer } from '../src/analyzers/OpenAIReceiptAnalyzer.mts';
-import { AnalysisNotImplemented } from '../src/analyzers/ReceiptAnalyzer.mts';
+import { AnalysisNotImplemented, AnalyzerConfigurationError } from '../src/analyzers/ReceiptAnalyzer.mts';
 import { readConfig } from '../src/config.mts';
 import { validateReceiptAnalysis } from '../src/validation/validateReceiptAnalysis.mts';
 
@@ -22,7 +22,7 @@ test('Both strategies use the server model and reject analysis without a network
     assert.equal(analyzer.model, 'test-model');
     await assert.rejects(analyzer.analyze(
       { bytes: Buffer.alloc(0), mimeType: 'image/png' }, new AbortController().signal,
-    ), AnalysisNotImplemented);
+    ), provider === 'gemini' ? AnalyzerConfigurationError : AnalysisNotImplemented);
   }
 });
 
