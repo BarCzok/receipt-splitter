@@ -2,6 +2,15 @@
 
 An AI-powered mobile application that simplifies splitting bills and shared expenses between friends.
 
+<p align="center">
+  <img src="docs/screenshots/HOME.png" width="180" />
+  <img src="docs/screenshots/SCAN.png" width="180" />
+  <img src="docs/screenshots/RECEIPT.png" width="180" />
+  <img src="docs/screenshots/PARTICIPANTS.png" width="180" />
+  <img src="docs/screenshots/ASSIGN.png" width="180" />
+  <img src="docs/screenshots/SUMMARY.png" width="180" />
+</p>
+
 ## About the project
 
 splitIt aims to eliminate the tedious process of manually calculating shared expenses. Users can scan a receipt, assign individual items to participants and calculate how much each person owes.
