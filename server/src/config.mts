@@ -1,3 +1,15 @@
+import { isIPv4 } from 'node:net';
+
+export function listenHost(args: string[], environment?: string) {
+  if (!args.length) return '127.0.0.1';
+  const [flag, host] = args;
+  if (environment !== 'development' || args.length !== 2 || flag !== '--lan'
+    || !isIPv4(host) || !/^(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.)/.test(host)) {
+    throw new Error('LAN requires development mode and a private IPv4 address.');
+  }
+  return host;
+}
+
 export function readConfig(env: NodeJS.ProcessEnv = process.env) {
   function positiveInt(key: string, fallback: number, maximum: number) {
     const value = Number(env[key] ?? fallback);

@@ -4,12 +4,16 @@ import type { ItemAssignment, ItemUnit, Participant, Receipt, ReceiptDraft, Rece
 import { editableData } from '@/features/receipts/utils/editableData';
 import { isValidPriceMinor, isValidQuantity } from '../utils/receiptInput';
 
+import { completeItem, needsConfirmation, validCurrency, type Review } from '@/features/receipts/utils/receiptReview';
+
 type ItemInput = Omit<ReceiptItem, 'id'>;
 type DraftActionResult = string | null;
 
 type ReceiptDraftStore = {
   draft: ReceiptDraft | null;
   editingReceipt: Receipt | null;
+  confirmScanCurrency: (code: string, reviewedItems?: ReceiptItem[]) => DraftActionResult;
+  startFromReview: (review: Review, code: string, confirmed: boolean) => DraftActionResult;
   startEditing: (receipt: Receipt) => DraftActionResult;
   hasEditChanges: () => boolean;
   setEditName: (name: string) => void;
@@ -80,6 +84,33 @@ export const useReceiptDraftStore = create<ReceiptDraftStore>()((set, get) => {
   return {
     draft: null,
     editingReceipt: null,
+    confirmScanCurrency(code, reviewedItems) {
+      const { draft, editingReceipt } = get();
+      if (!draft || editingReceipt || draft.items !== reviewedItems) return 'Receipt changed. Review it again.';
+      if (!validCurrency(code)) return 'Check the currency.';
+      if (draft.currencyCode !== code) set({ draft: { ...draft, currencyCode: code } });
+      return null;
+    },
+    startFromReview(review, code, confirmed) {
+      if (get().draft) return 'Finish the active receipt first.';
+      if (!validCurrency(code)) return 'Check the currency.';
+      if (!review.items.length) return 'Add at least one item.';
+      const items: ReceiptItem[] = [];
+      for (const row of review.items) {
+        if (!completeItem(row)) return 'Complete or remove unfinished items.';
+        const { name, quantity, unit, totalPriceMinor } = row;
+        const input = { name: name.trim(), quantity, unit, totalPriceMinor };
+        const error = getItemError(input, items);
+        if (error) return error;
+        items.push({ ...input, id: 'item-' + (nextItemNumber + items.length) });
+      }
+      if (!confirmed && needsConfirmation(review, code)) return 'Verify the totals first.';
+      nextItemNumber += items.length;
+      set({ draft: {
+        name: review.merchantName ?? '', currencyCode: code, items, participants: [], assignments: [],
+      } });
+      return null;
+    },
     startEditing(receipt) {
       if (get().draft) return 'Finish the active receipt before editing another one.';
 

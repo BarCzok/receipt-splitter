@@ -6,6 +6,9 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Button } from '@/components/ui/Button';
 import { theme } from '@/constants/theme';
+import { ReceiptReviewSummary } from '@/features/receipts/components/ReceiptReviewSummary';
+import { completeItem, needsConfirmation, reviewTotal, validCurrency, type Review, type ReviewItem } from '@/features/receipts/utils/receiptReview';
+import { useReceiptReviewStore } from '@/store/receiptReviewStore';
 import { ReceiptItemForm } from '@/features/receipts/components/ReceiptItemForm';
 import { useReceiptDraftStore } from '@/store/receiptDraftStore';
 import type { ReceiptItem } from '@/types/receipt';
@@ -14,10 +17,17 @@ import { formatPriceMinor } from '@/utils/receiptInput';
 const emptyItems: readonly ReceiptItem[] = [];
 
 export default function ManualReceiptEntryScreen() {
-  const currencyCode = useReceiptDraftStore(state => state.draft?.currencyCode);
+  const review = useReceiptReviewStore(state => state.review);
+  // Keep the scan notes on Back from Participants. Approved items now live in the draft.
+  const [approved, setApproved] = useState<Review | null>(null);
+  const [code, setCode] = useState(review?.currencyCode ?? '');
+  const draftCurrency = useReceiptDraftStore(state => state.draft?.currencyCode);
   const editing = useReceiptDraftStore(state => state.editingReceipt !== null);
   const changed = useReceiptDraftStore(state => state.hasEditChanges());
   const draftItems = useReceiptDraftStore((state) => state.draft?.items);
+  const scan = review ?? (approved && draftItems ? { ...approved, items: draftItems } : null);
+  const currencyCode = scan ? code : draftCurrency;
+  const missingCurrency = !!scan && !validCurrency(code);
   const startDraft = useReceiptDraftStore((state) => state.startDraft);
   const resetDraft = useReceiptDraftStore((state) => state.resetDraft);
   const addItem = useReceiptDraftStore((state) => state.addItem);
@@ -27,19 +37,28 @@ export default function ManualReceiptEntryScreen() {
   const [formSession, setFormSession] = useState<{
     id: number;
     visible: boolean;
-    item: ReceiptItem | null;
+    item: ReviewItem | null;
   }>({ id: 0, visible: false, item: null });
   const isDiscardPromptOpen = useRef(false);
 
-  const items = draftItems ?? emptyItems;
-  const totalPriceMinor = items.reduce((total, item) => total + item.totalPriceMinor, 0);
+  const items = review?.items ?? draftItems ?? emptyItems;
+  const totalPriceMinor = reviewTotal(items);
+  const incomplete = scan && (!scan.items.every(completeItem) || totalPriceMinor === null);
+  function price(value: number | null) {
+    if (value === null) return 'Unknown';
+    return missingCurrency ? value + ' minor units' : formatPriceMinor(value, currencyCode);
+  }
 
   useEffect(() => {
-    if (useReceiptDraftStore.getState().draft === null) startDraft();
+    if (!useReceiptReviewStore.getState().review && useReceiptDraftStore.getState().draft === null) startDraft();
   }, [startDraft]);
 
   useEffect(() => {
     const unsubscribe = navigation.addListener('removed', () => {
+      if (useReceiptReviewStore.getState().review) {
+        useReceiptReviewStore.getState().clear();
+        return;
+      }
       const { draft, editingReceipt } = useReceiptDraftStore.getState();
       if (draft && (editingReceipt || draft.items.length === 0)) resetDraft();
     });
@@ -48,17 +67,17 @@ export default function ManualReceiptEntryScreen() {
     return () => queueMicrotask(unsubscribe);
   }, [navigation, resetDraft]);
 
-  usePreventRemove(editing ? changed : items.length > 0, ({ repeat }) => {
+  usePreventRemove(!!review || (editing ? changed : items.length > 0), ({ repeat }) => {
     if (isDiscardPromptOpen.current) return;
 
     function discardDraft() {
       isDiscardPromptOpen.current = false;
-      resetDraft();
+      if (!review) resetDraft();
       repeat();
     }
 
     const currentDraft = useReceiptDraftStore.getState().draft;
-    if (!currentDraft || (!editing && !currentDraft.items.length)) {
+    if (!review && (!currentDraft || (!editing && !currentDraft.items.length))) {
       discardDraft();
       return;
     }
@@ -85,7 +104,7 @@ export default function ManualReceiptEntryScreen() {
     return () => subscription.remove();
   }, []));
 
-  function openForm(item: ReceiptItem | null = null) {
+  function openForm(item: ReviewItem | null = null) {
     setFormSession((previous) => ({ id: previous.id + 1, visible: true, item }));
   }
 
@@ -94,7 +113,39 @@ export default function ManualReceiptEntryScreen() {
   }
 
   function saveItem(input: Omit<ReceiptItem, 'id'>): string | null {
+    if (review) {
+      useReceiptReviewStore.getState().save(input, formSession.item?.id);
+      return null;
+    }
     return formSession.item ? updateItem(formSession.item.id, input) : addItem(input);
+  }
+
+  function continueReceipt() {
+    if (!scan) return router.navigate('/receipt/participants');
+
+    function approve(confirmed: boolean) {
+      if (!review) {
+        const error = useReceiptDraftStore.getState().confirmScanCurrency(code, draftItems);
+        if (error) return Alert.alert('Check receipt', error);
+        return router.navigate('/receipt/participants');
+      }
+      if (useReceiptReviewStore.getState().review !== review) return;
+      const error = useReceiptDraftStore.getState().startFromReview(review, code, confirmed);
+      if (error) return Alert.alert('Check receipt', error);
+      setApproved(review);
+      useReceiptReviewStore.getState().clear();
+      router.navigate('/receipt/participants');
+    }
+
+    if (!needsConfirmation(scan, code)) return approve(false);
+    const printed = scan.totalMinor === null ? 'Unknown' : formatPriceMinor(scan.totalMinor, scan.currencyCode ?? code);
+    Alert.alert('Verify totals', [
+      'Printed total: ' + printed, 'Items: ' + price(totalPriceMinor),
+      'Check currency, discounts and extra charges. Only item prices will be split.',
+    ].join('\n'), [
+      { text: 'Keep reviewing', style: 'cancel' },
+      { text: 'Use item total', onPress: () => approve(true) },
+    ]);
   }
 
   function handleBack() {
@@ -116,9 +167,10 @@ export default function ManualReceiptEntryScreen() {
 
         <View style={styles.textGroup}>
           <Text accessibilityRole="header" style={styles.title}>
-            New receipt
+            {scan ? 'Review items' : 'New receipt'}
           </Text>
-          <Text style={styles.description}>{"Let's get this bill splitted."}</Text>
+          {scan ? <ReceiptReviewSummary review={scan} code={code} onChange={setCode} />
+            : <Text style={styles.description}>{"Let's get this bill splitted."}</Text>}
         </View>
 
         <View style={styles.itemsSection}>
@@ -133,32 +185,41 @@ export default function ManualReceiptEntryScreen() {
                 key={item.id}
                 accessibilityRole="button"
                 accessibilityHint="Opens the item editor."
+                disabled={missingCurrency}
                 onPress={() => openForm(item)}
                 style={({ pressed }) => [styles.card, styles.itemCard, pressed && styles.itemCardPressed]}
               >
                 <View style={styles.itemDetails}>
-                  <Text style={styles.label}>{item.name}</Text>
-                  <Text style={styles.description}>{String(item.quantity).replace('.', ',')} {item.unit}</Text>
+                  <Text style={styles.label}>{review && item.id.startsWith('scan-') ? Number(item.id.slice(5)) + 1 + '. ' : ''}{item.name ?? 'Missing name'}</Text>
+                  {review && !completeItem(item) && <Text style={styles.description}>Needs review</Text>}
+                  <Text style={styles.description}>{String(item.quantity ?? '?').replace('.', ',')} {item.unit ?? '?'}</Text>
                 </View>
-                <Text style={[styles.label, styles.itemPrice]}>{formatPriceMinor(item.totalPriceMinor, currencyCode)}</Text>
+                <Text style={[styles.label, styles.itemPrice]}>{price(item.totalPriceMinor)}</Text>
                 <Text style={styles.itemChevron} accessible={false} importantForAccessibility="no">›</Text>
               </Pressable>
             ))
           )}
-          <Button title="Add item" onPress={() => openForm()} />
+          <Button title="Add item" disabled={missingCurrency} onPress={() => openForm()} />
         </View>
 
         <View style={styles.card} accessible accessibilityLiveRegion="polite">
-          <Text style={styles.label}>Total: {formatPriceMinor(totalPriceMinor, currencyCode)}</Text>
+          {scan && (
+            <Text style={styles.description}>
+              Printed total: {scan.totalMinor === null ? 'Unknown' : scan.currencyCode
+                ? formatPriceMinor(scan.totalMinor, scan.currencyCode) : price(scan.totalMinor)}
+            </Text>
+          )}
+          <Text style={styles.label}>Total: {price(totalPriceMinor)}</Text>
           <Text style={styles.description}>
             {items.length} {items.length === 1 ? 'item' : 'items'}
           </Text>
         </View>
 
+        {incomplete && <Text style={styles.description}>Complete or delete unfinished items and check the total.</Text>}
         <Button
           title="Continue"
-          onPress={() => router.navigate('/receipt/participants')}
-          disabled={items.length === 0}
+          onPress={continueReceipt}
+          disabled={items.length === 0 || missingCurrency || !!incomplete}
         />
       </ScrollView>
 
@@ -168,7 +229,10 @@ export default function ManualReceiptEntryScreen() {
         currencyCode={currencyCode}
         initialItem={formSession.item}
         onSave={saveItem}
-        onDelete={removeItem}
+        onDelete={review ? id => {
+          useReceiptReviewStore.getState().remove(id);
+          return null;
+        } : removeItem}
         onClose={closeForm}
       />
     </SafeAreaView>

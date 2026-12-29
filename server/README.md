@@ -8,7 +8,7 @@ npm ci
 npm start
 ```
 
-Serwer nasłuchuje wyłącznie na `127.0.0.1`. Zatrzymaj go przez Ctrl+C. Telefon w tej samej sieci nie ma dostępu do tego adresu na komputerze.
+Domyślnie serwer nasłuchuje wyłącznie na `127.0.0.1`. Zatrzymaj go przez Ctrl+C. Telefon w tej samej sieci nie ma dostępu do tego adresu na komputerze.
 
 ## Pierwsza analiza przez Gemini
 
@@ -75,3 +75,14 @@ Model uwzględnia jednoznaczny rabat tylko raz w cenie pozycji. Nieprzypisane ra
 ## Testy
 
 W katalogu `server/` uruchom `npm test` oraz `npm run typecheck`. Testy wykorzystują lokalne obrazy generowane w pamięci i wywołują trasy Fastify bez otwierania portu. Testy Gemini podstawiają własny transport HTTP i nie wymagają klucza ani dostępu do sieci.
+
+### Test na iPhonie w zaufanej sieci Wi-Fi
+
+W katalogu server uruchom `NODE_ENV=development npm run start:lan -- "$(ipconfig getifaddr en0)"`
+(macOS, Wi-Fi na en0). Możesz podać prywatny adres IPv4 komputera ręcznie.
+Sprawdź w Safari na telefonie `http://ADRES:3000/health`. W katalogu głównym
+wpisz do .env.local `EXPO_PUBLIC_API_URL=http://ADRES:3000` i uruchom
+`npx expo start --lan`. Użyj portu z komunikatu serwera. Zezwól na dostęp do sieci lokalnej.
+Klucz pozostaje w server/.env. HTTP nie szyfruje zdjęć, a każdy z dostępem do
+portu może wywołać płatną analizę. Nie przekierowuj portu. Po testach użyj Ctrl+C.
+Anulowanie oczekiwania w aplikacji nie cofa zapytania już przyjętego przez AI.

@@ -9,6 +9,10 @@
     "userInterfaceStyle": "automatic",
     "ios": {
       "icon": "./assets/expo.icon",
+      "infoPlist": {
+        "NSLocalNetworkUsageDescription": "Connect to the local splitIt server to analyze a receipt you choose.",
+        "NSAppTransportSecurity": { "NSAllowsLocalNetworking": true }
+      },
       "bundleIdentifier": "com.bartlomiejdurczok.receipt-splitter"
     },
     "android": {

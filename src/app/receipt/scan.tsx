@@ -2,11 +2,12 @@ import { Image } from 'expo-image';
 import { router } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { SymbolView } from 'expo-symbols';
-import { ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { ActivityIndicator, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Button } from '@/components/ui/Button';
 import { theme } from '@/constants/theme';
+import { useReceiptAnalysis } from '@/features/receipts/hooks/useReceiptAnalysis';
 import { useReceiptPhoto } from '@/features/receipts/hooks/useReceiptPhoto';
 
 function exitScan() {
@@ -16,6 +17,7 @@ function exitScan() {
 
 export default function ScanReceiptScreen() {
   const { uri, busy, error, showSettings, openSettings, pick, previewFailed } = useReceiptPhoto();
+  const analysis = useReceiptAnalysis();
   const { height } = useWindowDimensions();
 
   return (
@@ -63,15 +65,30 @@ export default function ScanReceiptScreen() {
           {busy && <Text accessibilityLiveRegion="polite" style={styles.description}>Opening photo…</Text>}
           {error ? <Text accessibilityRole="alert" style={styles.description}>{error}</Text> : null}
           {showSettings && <Button title="Open settings" variant="secondary" onPress={openSettings} />}
-          {uri && <Button title="Analyze receipt" disabled onPress={() => {}} />}
+          {uri && (
+            <>
+              <Text style={styles.description}>
+                Analyzing sends this photo to an external AI service. Canceling stops waiting only.
+              </Text>
+              {analysis.error && <Text accessibilityRole="alert" style={styles.description}>{analysis.error}</Text>}
+              {analysis.loading ? (
+                <>
+                  <ActivityIndicator accessibilityLabel="Analyzing receipt" color={theme.colors.primary} />
+                  <Button title="Cancel analysis" variant="secondary" onPress={analysis.cancel} />
+                </>
+              ) : (
+                <Button title="Analyze receipt" disabled={busy} onPress={() => analysis.analyze(uri)} />
+              )}
+            </>
+          )}
           <Button
             title="Take photo"
             variant={uri ? 'secondary' : 'primary'}
-            disabled={busy}
-            onPress={() => pick('camera')}
+            disabled={busy || analysis.loading}
+            onPress={() => { analysis.clearError(); pick('camera'); }}
           />
-          <Button title="Choose from gallery" variant="secondary" disabled={busy} onPress={() => pick('gallery')} />
-          {uri && <Button title="Cancel" variant="secondary" onPress={exitScan} />}
+          <Button title="Choose from gallery" variant="secondary" disabled={busy || analysis.loading} onPress={() => { analysis.clearError(); pick('gallery'); }} />
+          {uri && !analysis.loading && <Button title="Cancel" variant="secondary" onPress={exitScan} />}
         </View>
       </ScrollView>
     </SafeAreaView>

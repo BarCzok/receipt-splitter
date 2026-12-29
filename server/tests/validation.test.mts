@@ -4,7 +4,7 @@ import { createReceiptAnalyzer } from '../src/analyzers/createReceiptAnalyzer.mt
 import { GeminiReceiptAnalyzer } from '../src/analyzers/GeminiReceiptAnalyzer.mts';
 import { OpenAIReceiptAnalyzer } from '../src/analyzers/OpenAIReceiptAnalyzer.mts';
 import { AnalysisNotImplemented, AnalyzerConfigurationError } from '../src/analyzers/ReceiptAnalyzer.mts';
-import { readConfig } from '../src/config.mts';
+import { readConfig, listenHost } from '../src/config.mts';
 import { validateReceiptAnalysis } from '../src/validation/validateReceiptAnalysis.mts';
 
 test('Configuration defaults to disabled and rejects invalid settings', () => {
@@ -141,4 +141,13 @@ test('Invalid quantities after normalization and overflowing totals remain inval
   assert.throws(() => validateReceiptAnalysis({
     ...complete, items: [...complete.items, { ...item, totalPriceMinor: Number.MAX_SAFE_INTEGER }],
   }));
+});
+
+test('LAN requires explicit development mode and a private address', () => {
+  assert.equal(listenHost([], 'development'), '127.0.0.1');
+  assert.equal(listenHost(['--lan', '192.168.1.23'], 'development'), '192.168.1.23');
+  assert.throws(() => listenHost(['--lan', '10.0.0.2'], 'production'));
+  for (const host of ['0.0.0.0', '8.8.8.8', '172.32.0.1', '10.0.0.999']) {
+    assert.throws(() => listenHost(['--lan', host], 'development'));
+  }
 });

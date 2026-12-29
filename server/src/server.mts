@@ -1,7 +1,8 @@
 import { buildApp } from './app.mts';
-import { readConfig } from './config.mts';
+import { readConfig, listenHost } from './config.mts';
 
 const config = readConfig();
 const app = buildApp(config);
-await app.listen({ port: config.port, host: '127.0.0.1' });
-console.log(`splitIt API listening on http://127.0.0.1:${config.port}`);
+const host = listenHost(process.argv.slice(2), process.env.NODE_ENV);
+await app.listen({ port: config.port, host });
+console.log(`splitIt API listening on http://${host}:${config.port}`);

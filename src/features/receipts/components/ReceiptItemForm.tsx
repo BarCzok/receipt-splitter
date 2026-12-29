@@ -19,10 +19,12 @@ import { theme } from '@/constants/theme';
 import type { ItemUnit, ReceiptItem } from '@/types/receipt';
 import { currencyDigits, formatPriceMinor, parsePriceMinor, parseQuantity } from '@/utils/receiptInput';
 
+import type { ReviewItem } from '../utils/receiptReview';
+
 type ReceiptItemFormProps = {
   visible: boolean;
   currencyCode?: string;
-  initialItem: ReceiptItem | null;
+  initialItem: ReviewItem | null;
   onSave: (item: Omit<ReceiptItem, 'id'>) => string | null;
   onDelete: (itemId: ReceiptItem['id']) => string | null;
   onClose: () => void;
@@ -46,13 +48,13 @@ export function ReceiptItemForm({
 }: ReceiptItemFormProps) {
   const [name, setName] = useState(initialItem?.name ?? '');
   const [quantity, setQuantity] = useState(() => initialItem
-    ? initialItem.quantity.toLocaleString('pl-PL', {
+    ? initialItem.quantity?.toLocaleString('pl-PL', {
       useGrouping: false,
       maximumSignificantDigits: 17,
-    })
+    }) ?? ''
     : '1');
-  const [unit, setUnit] = useState<ItemUnit>(initialItem?.unit ?? 'pcs');
-  const [price, setPrice] = useState(() => initialItem
+  const [unit, setUnit] = useState<ItemUnit | null>(initialItem ? initialItem.unit : 'pcs');
+  const [price, setPrice] = useState(() => initialItem?.totalPriceMinor != null
     ? formatPriceMinor(initialItem.totalPriceMinor, currencyCode).split(' ')[0]
     : '');
   const [error, setError] = useState('');
@@ -90,6 +92,10 @@ export function ReceiptItemForm({
     if (isClosing.current) return;
 
     const itemName = name.trim();
+    if (!unit) {
+      setError('Select a unit.');
+      return;
+    }
     const itemQuantity = parseQuantity(quantity, unit);
     const itemPriceMinor = parsePriceMinor(price, currencyCode);
 
