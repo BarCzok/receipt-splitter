@@ -3,12 +3,12 @@
 An AI-powered mobile application that simplifies splitting bills and shared expenses between friends.
 
 <p align="center">
-  <img src="docs/screenshots/HOME.png" width="180" />
-  <img src="docs/screenshots/SCAN.png" width="180" />
-  <img src="docs/screenshots/RECEIPT.png" width="180" />
-  <img src="docs/screenshots/PARTICIPANTS.png" width="180" />
-  <img src="docs/screenshots/ASSIGN.png" width="180" />
-  <img src="docs/screenshots/SUMMARY.png" width="180" />
+  <img src="docs/screenshots/HOME.PNG" width="180" />
+  <img src="docs/screenshots/SCAN.PNG" width="180" />
+  <img src="docs/screenshots/RECEIPT.PNG" width="180" />
+  <img src="docs/screenshots/PARTICIPANTS.PNG" width="180" />
+  <img src="docs/screenshots/ASSIGN.PNG" width="180" />
+  <img src="docs/screenshots/SUMMARY.PNG" width="180" />
 </p>
 
 ## About the project
