@@ -1,64 +1,52 @@
-# Welcome to your Expo app 👋
+# splitIt
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+An AI-powered mobile application that simplifies splitting bills and shared expenses between friends.
 
-## Receipt tests
+## About the project
 
-Use Node.js 24 LTS or newer. Run `npm test` from the project root.
-The suite uses Node's built-in test runner, TypeScript support, module hooks and SQLite.
-Each database test uses a separate temporary directory, removed after the test.
-The adapter exercises real SQLite queries but cannot verify the native Expo driver,
-mobile file storage or transaction scheduling on iOS and Android.
+splitIt aims to eliminate the tedious process of manually calculating shared expenses. Users can scan a receipt, assign individual items to participants and calculate how much each person owes.
 
-## Get started
+The application is designed for both iOS and Android, with a focus on simplicity and an intuitive user experience.
 
-1. Install dependencies
+## Features
 
-   ```bash
-   npm install
-   ```
+- AI-powered receipt scanning and analysis
+- Automatic product recognition
+- Translation of foreign product names into Polish
+- Receipt data normalization and validation
+- Participant management
+- Individual expense calculation
+- Minimalist mobile interface
 
-2. Start the app
+## Tech Stack
 
-   ```bash
-   npx expo start
-   ```
+**Mobile**
+- React Native
+- Expo
+- TypeScript
+- Expo Router
+- Zustand
 
-In the output, you'll find options to open the app in a
+**Backend**
+- Node.js
+- TypeScript
+- Google Gemini API
 
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
+## Project Status
 
-You can start developing by editing the files inside the **src/app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
+🚧 Currently in active development.
 
-## Get a fresh project
+The project is being developed iteratively, with a focus on reliable receipt analysis, application architecture, usability and code quality.
 
-When you're ready, run:
+## Roadmap
 
-```bash
-npm run reset-project
-```
+- [ ] Complete the receipt processing workflow
+- [ ] Finalize item assignment and expense splitting
+- [ ] Improve error handling and edge cases
+- [ ] Polish the user interface
+- [ ] Test the application on iOS and Android
+- [ ] Prepare the first public release
 
-This command will move the starter code to the **example** directory and create a blank **src/app** directory where you can start developing.
+## Motivation
 
-### Other setup steps
-
-- To set up ESLint for linting, run `npx expo lint`, or follow our guide on ["Using ESLint and Prettier"](https://docs.expo.dev/guides/using-eslint/)
-- If you'd like to set up unit testing, follow our guide on ["Unit Testing with Jest"](https://docs.expo.dev/develop/unit-testing/)
-- Learn more about the TypeScript setup in this template in our guide on ["Using TypeScript"](https://docs.expo.dev/guides/typescript/)
-
-## Learn more
-
-To learn more about developing your project with Expo, look at the following resources:
-
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
-
-## Join the community
-
-Join our community of developers creating universal apps.
-
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+I started this project to solve a real-world problem while developing my skills in mobile development, backend architecture, AI integration and software engineering.
